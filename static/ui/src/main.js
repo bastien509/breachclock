@@ -380,6 +380,8 @@ const OWNER_REGIMES = [['GDPR', 'GDPR notices'], ['NIS2', 'NIS2 notices'], ['DOR
 function ownersFieldset(p) {
   const teams = ctx.teams;
   const owners = p.owners || {};
+  // Owner routing needs Teamwork Graph access; without it the section stays out of the way.
+  if (ctx.teamsError && !Object.keys(owners).length) return null;
   return h('fieldset', {}, h('legend', {}, 'Who owns each notice'),
     h('p', { class: 'bc-muted bc-small' }, teams == null
       ? 'Loading your teams from Teamwork Graph…'
