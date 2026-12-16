@@ -359,7 +359,7 @@ function glance() {
     open.length > 1 ? h('ul', { class: 'bc-glance-list' }, open.slice(1, 5).map((o) => h('li', {},
       h('span', { class: `bc-chip bc-chip-${o.regime.toLowerCase()}` }, o.regime), ' ', o.title,
       h('span', { class: `bc-glance-left bc-lz-${o.status}` }, o.dueAt ? left(new Date(limitOf(o)).getTime() - now) : 'ASAP')))) : null,
-    unanswered ? h('p', { class: 'bc-glance-hint' }, `${unanswered} question${unanswered > 1 ? 's' : ''} decide which laws apply. Answer them in the Breach Clock panel.`) : null,
+    unanswered ? h('p', { class: 'bc-glance-hint' }, `${unanswered} ${unanswered > 1 ? 'questions decide' : 'question decides'} which laws apply. Answer them in the Breach Clock panel.`) : null,
     h('p', { class: 'bc-muted bc-small' }, `Aware since ${utc(s.facts.awareAt)}`));
 }
 

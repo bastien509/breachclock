@@ -9,6 +9,14 @@ Breach Clock is an Atlassian Forge app for Jira Service Management. It records t
 > Built for [Codegeist 2026](https://codegeist2026.devpost.com/), category *Apps for Specialized Industries*.
 > Breach Clock helps teams track deadlines. It is not legal advice: confirm every notice with your counsel.
 
+## What makes it different
+
+- **See an answer's effect before you give it.** Under every open question the panel shows what each answer would do: "No: stops 2 NIS2 notices", "High: starts GDPR: Tell the people affected". Hovering an answer fades the notices it would stop. Rovo and MCP get the same preview through `preview-fact`, which saves nothing.
+- **Unknown never silently stops a clock.** "Not sure" keeps a clock running until someone rules the law out, and the panel says why.
+- **A record a regulator can read.** Every decision is stored with who made it, when, and which notices it started or stopped. One click posts that timeline on the incident as an internal note (the record GDPR Article 33(5) asks for); Rovo and MCP read it with `get-timeline`.
+- **DORA done properly.** Initial, intermediate and final reports, including the weekend and bank holiday relief of RTS 2025/301 Article 5(4) and the entity types that do not get it.
+- **Deadlines come from plain rules, never from AI**, and every one cites the official article with a short quote.
+
 ## Status
 
 Running on a Jira Service Management test site (Forge development environment) since 2026-12-16.
@@ -17,16 +25,31 @@ Running on a Jira Service Management test site (Forge development environment) s
 | --- | --- |
 | Deadline engine (GDPR, NIS2, DORA, SEC 8-K, HIPAA) | **Done**, tested |
 | Incident panel, checklist-first design | **Working in Jira** |
+| What-if preview under every question | **Working in Jira** |
+| Sidebar glance on every incident (no click needed) | **Working in Jira** |
+| Decision timeline, posted as an internal note | **Working in Jira** |
 | Admin page: which laws apply, time zone, bank holidays | **Working in Jira** |
 | Clock starts when an incident is created (trigger) | **Working in Jira** |
-| Rovo agent + actions (`get-obligations`, `record-fact`, `mark-sent`) | **Working in Jira**; Rovo asks the person to confirm every write |
-| MCP server (`rovo:mcp`) exposing the same actions | Deployed; not yet tested from an outside MCP client |
-| Hourly escalation comments (last quarter of a clock, and overdue) | Deployed and unit tested; not yet seen firing in Jira |
-| Teamwork Graph owner lookup | Planned |
+| Hourly escalation (last quarter of a clock, and overdue), as internal notes customers never see | **Working in Jira**: seen firing on 2026-12-16 |
+| Rovo agent + actions (`get-obligations`, `preview-fact`, `record-fact`, `mark-sent`, `get-timeline`) | **Working in Jira**; Rovo asks the person to confirm every write |
+| Teamwork Graph owner routing: an owner team per law, shown on every notice and @mentioned in escalations | Built and unit tested; queries checked against the site's Teamwork Graph. Its scopes need an organisation admin's approval, so they are held back from the deployed build until then |
+| MCP server (`rovo:mcp`) exposing the same actions | Deployed; external access needs the same organisation admin step |
 
 ![Breach Clock panel on a Jira Service Management incident](docs/img/panel-in-jira.jpg)
 
 *Breach Clock on incident INC-1 in Jira Service Management. The clock started when the incident was created.*
+
+![What-if preview](docs/img/what-if-preview.jpg)
+
+*Hovering "No" on the NIS2 question: the two NIS2 notices it would stop fade and are struck through, before anything is saved.*
+
+![Sidebar glance](docs/img/sidebar-glance-in-jira.jpg)
+
+*The sidebar glance on every incident: next deadline, open notices, and a nudge when questions are still open.*
+
+![Escalation notes](docs/img/escalation-internal-notes.jpg)
+
+*Hourly escalation on a test incident whose awareness time was moved back 56 hours: one overdue notice and two in their last quarter, posted as internal notes.*
 
 ![Rovo agent recording a DORA classification](docs/img/rovo-agent-in-jira.jpg)
 
@@ -76,17 +99,21 @@ npm install
 npm test
 ```
 
-Measured on 2026-12-15: **40 tests, 0 failures.**
+Measured on 2026-12-16: **57 tests, 0 failures.**
 
 - Exact cases taken from the legal texts (for example, SEC: determined Saturday 2026-12-12, due Thursday 2026-12-17).
 - Property-based tests with [fast-check](https://github.com/dubzzz/fast-check), 2,000 random dates per rule: SEC dates match a slow day-by-day reference and always land on a business day; DORA initial reports are never due after the 24-hour cap when classified in time; weekend relief only ever applies to non-working days and lands at noon on a working day.
 - Incident state tests: every input is validated (unknown facts, future times, bad numbers are refused), every change lands in the audit trail, mark sent / undo start and stop the right clocks, and escalation comments fire once per level and again only when a deadline moves. A property test runs 500 random action sequences.
+- What-if tests: a preview always equals what recording the answer really does, and a preview never changes stored state.
+- Timeline tests: each decision carries the notices it changed, entries stay in time order, and plain words replace status codes.
+- Owner tests: only real team ids are accepted, and only teams the admin can see in Teamwork Graph.
 - Mutation checks: each rule boundary was broken on purpose (71 hours instead of 72, the SEC weekend rule, DORA late classification, HIPAA at exactly 500 people) to confirm a test fails.
 
 ## Security
 
 - Every write checks, as the signed-in person, that they can edit the Jira issue; the organisation profile can only be changed by a Jira admin. These checks run on the server, not in the browser.
 - Only incident facts, deadlines and account ids are stored, in Forge storage. No incident text, no personal data of the people affected.
+- Escalation and timeline notes are Jira Service Management internal notes, never shown to customers on the portal.
 - Error messages never include Jira responses or stack traces. The panel builds every element with text nodes, so incident data cannot inject markup.
 
 ## License
