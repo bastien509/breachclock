@@ -1,0 +1,77 @@
+// One interface, two backends: Forge (inside Jira) or a local demo that runs the same engine
+// in the browser, so the panel can be previewed and screenshotted without a Jira site.
+import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, FACTS, InputError } from '../../../src/incident.js';
+
+const isDemo = typeof location !== 'undefined'
+  && (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('demo'));
+
+// Loaded only inside Jira: the bridge throws when there is no Forge host around it.
+const bridge = () => import('@forge/bridge');
+
+const forge = {
+  async context() {
+    const { view, requestJira } = await bridge();
+    const c = await view.getContext();
+    view.theme?.enable?.().catch(() => {});
+    const mode = c.moduleKey === 'breach-clock-admin' ? 'admin' : 'panel';
+    let canEdit = false;
+    if (mode === 'panel' && c.extension?.issue?.key) {
+      try {
+        const res = await requestJira(`/rest/api/3/mypermissions?issueKey=${encodeURIComponent(c.extension.issue.key)}&permissions=EDIT_ISSUES`);
+        canEdit = !!(await res.json())?.permissions?.EDIT_ISSUES?.havePermission;
+      } catch { canEdit = false; }
+    }
+    return { mode, canEdit };
+  },
+  invoke: async (name, payload) => (await bridge()).invoke(name, payload),
+  async userName(accountId) {
+    try {
+      const { requestJira } = await bridge();
+      const res = await requestJira(`/rest/api/3/user?accountId=${encodeURIComponent(accountId)}`);
+      return res.ok ? (await res.json()).displayName : null;
+    } catch { return null; }
+  },
+};
+
+function demoBackend() {
+  const H = 3600000;
+  const now = Date.now();
+  const params = new URLSearchParams(location.search);
+  let profile = normalizeProfile({
+    gdprController: true, nis2Entity: true, doraFinancialEntity: true, timeZone: 'Europe/Dublin', bankHolidays: ['2026-12-25', '2026-12-26'],
+  });
+  let state = newIncident({ issueKey: 'INC-42', createdAt: new Date(now - 31 * H - 14 * 60000).toISOString(), actor: 'u-aoife' }, new Date(now - 31 * H));
+  const at = (h) => new Date(now - h * H);
+  state = recordFact(state, 'personalData', 'yes', 'u-marco', at(30));
+  state = recordFact(state, 'riskToIndividuals', 'high', 'u-marco', at(29));
+  state = recordFact(state, 'nis2Significant', 'yes', 'u-aoife', at(28));
+  state = markSent(state, 'nis2-early-warning', at(9).toISOString(), 'u-aoife', at(9));
+  state = recordFact(state, 'doraMajor', 'yes', 'u-sam', at(3));
+  state = recordFact(state, 'doraMajorClassifiedAt', at(2.5).toISOString(), 'u-sam', at(2.5));
+  if (params.has('fresh')) state = newIncident({ issueKey: 'INC-43', createdAt: at(0.2).toISOString(), actor: 'u-aoife' }, at(0.2));
+  const people = { 'u-aoife': 'Aoife Byrne', 'u-marco': 'Marco Rossi', 'u-sam': 'Sam Okafor' };
+
+  const view = () => {
+    const r = evaluate(state, profile);
+    return {
+      issueKey: state.issueKey, profile, facts: state.facts, obligations: r.obligations, skipped: r.skipped,
+      nextDue: r.nextDue, counts: r.counts, audit: state.audit.slice(-50).reverse(), now: r.now,
+      factLabels: Object.fromEntries(Object.entries(FACTS).map(([k, v]) => [k, v.label])),
+    };
+  };
+  const wrap = (fn) => { try { return { ok: true, data: fn() }; } catch (e) { return { ok: false, error: e instanceof InputError ? e.message : 'Something went wrong.' }; } };
+  const handlers = {
+    getIncident: () => view(),
+    setFact: (p) => { state = recordFact(state, p.key, p.value, 'u-aoife'); return view(); },
+    setSent: (p) => { state = p.sent === false ? unmarkSent(state, p.id, 'u-aoife') : markSent(state, p.id, p.at, 'u-aoife'); return view(); },
+    getProfile: () => profile,
+    setProfile: (p) => { profile = normalizeProfile(p); return profile; },
+  };
+  return {
+    async context() { return { mode: params.has('admin') ? 'admin' : 'panel', canEdit: true }; },
+    async invoke(name, payload) { await new Promise((r) => setTimeout(r, 120)); return wrap(() => handlers[name](payload || {})); },
+    async userName(id) { return people[id] || null; },
+  };
+}
+
+export const backend = isDemo ? demoBackend() : forge;

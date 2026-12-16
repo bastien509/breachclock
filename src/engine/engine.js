@@ -108,7 +108,6 @@ export function computeObligations(incident, now = new Date()) {
   const push = (ob) => {
     const full = {
       notes: [],
-      graceUntil: null,
       waitingFor: null,
       ...ob,
       dueAt: iso(ob.dueAt),

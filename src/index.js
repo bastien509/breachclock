@@ -1,0 +1,248 @@
+// Forge entry points: the panel resolver, the admin settings, Rovo / MCP actions,
+// the incident-created trigger and the hourly escalation run.
+import Resolver from '@forge/resolver';
+import api, { route } from '@forge/api';
+import { kvs, WhereConditions } from '@forge/kvs';
+import {
+  InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile,
+  dueAlerts, withAlerted, FACTS,
+} from './incident.js';
+import { OBLIGATIONS } from './engine/engine.js';
+
+const PROFILE_KEY = 'profile';
+const incidentKey = (issueKey) => `incident:${issueKey}`;
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,30}-[1-9][0-9]{0,9}$/;
+
+class Forbidden extends Error {}
+
+// ---------------------------------------------------------------- access checks (server side)
+
+function checkIssueKey(issueKey) {
+  if (typeof issueKey !== 'string' || !ISSUE_KEY.test(issueKey)) throw new InputError('Give a Jira issue key such as INC-12.');
+  return issueKey;
+}
+
+/** The person asking must be able to see the issue; Jira decides, as that person. */
+async function issueAsUser(issueKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=created,issuetype,summary`);
+  if (res.status === 404 || res.status === 403 || res.status === 401) throw new Forbidden('You cannot see this issue.');
+  if (!res.ok) throw new Error(`Jira answered ${res.status}`);
+  return res.json();
+}
+
+async function requireEdit(issueKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=EDIT_ISSUES`);
+  const body = res.ok ? await res.json() : null;
+  if (!body?.permissions?.EDIT_ISSUES?.havePermission) throw new Forbidden('You need permission to edit this issue.');
+}
+
+async function requireJiraAdmin() {
+  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+  const body = res.ok ? await res.json() : null;
+  if (!body?.permissions?.ADMINISTER?.havePermission) throw new Forbidden('Only Jira admins can change the organisation profile.');
+}
+
+// ---------------------------------------------------------------- storage
+
+async function getProfile() {
+  return (await kvs.get(PROFILE_KEY)) || normalizeProfile({});
+}
+
+async function loadIncident(issueKey, issue, actor) {
+  const existing = await kvs.get(incidentKey(issueKey));
+  if (existing) return existing;
+  const fresh = newIncident({ issueKey, createdAt: issue?.fields?.created, actor });
+  await kvs.set(incidentKey(issueKey), fresh);
+  return fresh;
+}
+
+const save = (state) => kvs.set(incidentKey(state.issueKey), state);
+
+async function viewFor(issueKey, actor) {
+  const issue = await issueAsUser(issueKey);
+  const state = await loadIncident(issueKey, issue, actor);
+  const profile = await getProfile();
+  return { state, profile, result: evaluate(state, profile) };
+}
+
+/** Errors the caller may see: plain words, never stack traces or Jira bodies. */
+function safe(fn) {
+  return async (...args) => {
+    try {
+      return { ok: true, data: await fn(...args) };
+    } catch (e) {
+      if (e instanceof InputError || e instanceof Forbidden) return { ok: false, error: e.message };
+      console.error('breach-clock failure', e?.message);
+      return { ok: false, error: 'Something went wrong. Try again.' };
+    }
+  };
+}
+
+const publicView = ({ state, profile, result }) => ({
+  issueKey: state.issueKey,
+  profile,
+  facts: state.facts,
+  obligations: result.obligations,
+  skipped: result.skipped,
+  nextDue: result.nextDue,
+  counts: result.counts,
+  audit: state.audit.slice(-50).reverse(),
+  factLabels: Object.fromEntries(Object.entries(FACTS).map(([k, v]) => [k, v.label])),
+  now: result.now,
+});
+
+// ---------------------------------------------------------------- panel + admin resolver
+
+const resolver = new Resolver();
+
+resolver.define('getIncident', safe(async ({ context }) => {
+  const issueKey = checkIssueKey(context.extension?.issue?.key);
+  return publicView(await viewFor(issueKey, context.accountId));
+}));
+
+resolver.define('setFact', safe(async ({ payload, context }) => {
+  const issueKey = checkIssueKey(context.extension?.issue?.key);
+  await requireEdit(issueKey);
+  const v = await viewFor(issueKey, context.accountId);
+  const next = recordFact(v.state, payload.key, payload.value, context.accountId);
+  await save(next);
+  return publicView({ ...v, state: next, result: evaluate(next, v.profile) });
+}));
+
+resolver.define('setSent', safe(async ({ payload, context }) => {
+  const issueKey = checkIssueKey(context.extension?.issue?.key);
+  await requireEdit(issueKey);
+  const v = await viewFor(issueKey, context.accountId);
+  const next = payload.sent === false
+    ? unmarkSent(v.state, payload.id, context.accountId)
+    : markSent(v.state, payload.id, payload.at, context.accountId);
+  await save(next);
+  return publicView({ ...v, state: next, result: evaluate(next, v.profile) });
+}));
+
+resolver.define('getProfile', safe(async () => getProfile()));
+
+resolver.define('setProfile', safe(async ({ payload }) => {
+  await requireJiraAdmin();
+  const profile = normalizeProfile(payload);
+  await kvs.set(PROFILE_KEY, profile);
+  return profile;
+}));
+
+export const handler = resolver.getDefinitions();
+
+// ---------------------------------------------------------------- Rovo + MCP actions
+
+function issueFromAction(payload) {
+  return checkIssueKey(String(payload?.issueKey || payload?.context?.jira?.issueKey || '').trim().toUpperCase());
+}
+
+function brief(result) {
+  return {
+    nextDue: result.nextDue && { id: result.nextDue.id, title: result.nextDue.title, regime: result.nextDue.regime, dueAt: result.nextDue.graceUntil || result.nextDue.dueAt },
+    obligations: result.obligations.map((o) => ({
+      id: o.id, regime: o.regime, title: o.title, recipient: o.recipient, status: o.status,
+      dueAt: o.dueAt, graceUntil: o.graceUntil, startEvent: o.startEvent, waitingFor: o.waitingFor,
+      submittedAt: o.submittedAt, notes: o.notes, source: { law: o.source.law, url: o.source.url, quote: o.source.quote },
+    })),
+    notApplicable: result.skipped,
+    facts: result.facts,
+    disclaimer: 'Deadlines come from fixed rules with the official source attached. This is not legal advice.',
+  };
+}
+
+async function runAction(fn) {
+  const r = await safe(fn)();
+  return r.ok ? r.data : { error: r.error };
+}
+
+export const getObligationsAction = (payload, context) => runAction(async () => {
+  const issueKey = issueFromAction(payload);
+  const { result } = await viewFor(issueKey, context?.principal?.accountId || payload?.context?.accountId);
+  return brief(result);
+});
+
+export const recordFactAction = (payload, context) => runAction(async () => {
+  const issueKey = issueFromAction(payload);
+  await requireEdit(issueKey);
+  const actor = context?.principal?.accountId || 'rovo';
+  const v = await viewFor(issueKey, actor);
+  const next = recordFact(v.state, String(payload.fact || ''), payload.value, actor);
+  await save(next);
+  return brief(evaluate(next, v.profile));
+});
+
+export const markSentAction = (payload, context) => runAction(async () => {
+  const issueKey = issueFromAction(payload);
+  await requireEdit(issueKey);
+  const actor = context?.principal?.accountId || 'rovo';
+  const v = await viewFor(issueKey, actor);
+  const next = markSent(v.state, String(payload.obligationId || ''), payload.sentAt, actor);
+  await save(next);
+  return brief(evaluate(next, v.profile));
+});
+
+// ---------------------------------------------------------------- automation
+
+const INCIDENT_TYPE = /incident|breach|security/i;
+
+/** Starts the clock the moment an incident is created, even if nobody opens the panel. */
+export async function onIssueCreated(event) {
+  const issue = event?.issue;
+  if (!issue?.key || !INCIDENT_TYPE.test(issue.fields?.issuetype?.name || '')) return;
+  if (await kvs.get(incidentKey(issue.key))) return;
+  await kvs.set(incidentKey(issue.key), newIncident({ issueKey: issue.key, createdAt: issue.fields?.created, actor: event?.atlassianId || 'app' }));
+}
+
+function adfComment(text, url) {
+  return {
+    body: {
+      type: 'doc', version: 1,
+      content: [{ type: 'paragraph', content: [
+        { type: 'text', text },
+        ...(url ? [{ type: 'text', text: ' Source', marks: [{ type: 'link', attrs: { href: url } }] }] : []),
+      ] }],
+    },
+  };
+}
+
+function fmtLeft(ms) {
+  const h = Math.floor(Math.abs(ms) / 3600000);
+  const m = Math.floor((Math.abs(ms) % 3600000) / 60000);
+  return h >= 48 ? `${Math.floor(h / 24)} days` : `${h} h ${m} min`;
+}
+
+/** Hourly: posts one comment when a clock is down to its last quarter, and one when it is overdue. */
+export async function escalate() {
+  const profile = await getProfile();
+  let cursor;
+  let checked = 0;
+  do {
+    let q = kvs.query().where('key', WhereConditions.beginsWith('incident:')).limit(50);
+    if (cursor) q = q.cursor(cursor);
+    const page = await q.getMany();
+    for (const { value: state } of page.results) {
+      checked += 1;
+      const alerts = dueAlerts(state, profile);
+      if (!alerts.length) continue;
+      for (const a of alerts) {
+        const o = a.obligation;
+        const limit = o.graceUntil || o.dueAt;
+        const ms = new Date(limit) - Date.now();
+        const text = a.level === 'overdue'
+          ? `Breach Clock: "${o.title}" (${o.regime}) is overdue by ${fmtLeft(ms)}. It was due ${limit}. If you send it now, record why it is late.`
+          : `Breach Clock: "${o.title}" (${o.regime}) has ${fmtLeft(ms)} left, due ${limit}. Recipient: ${o.recipient}.`;
+        const res = await api.asApp().requestJira(route`/rest/api/3/issue/${state.issueKey}/comment`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(adfComment(text, o.source.url)),
+        });
+        if (!res.ok && res.status !== 404) console.error('comment failed', state.issueKey, res.status);
+      }
+      await save(withAlerted(state, alerts.map((a) => a.key)));
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+  return { checked };
+}
+
+export { OBLIGATIONS };

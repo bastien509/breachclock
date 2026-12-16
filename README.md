@@ -13,11 +13,17 @@ Breach Clock is an Atlassian Forge app for Jira Service Management. It records t
 
 | Part | State |
 | --- | --- |
-| Deadline engine (GDPR, NIS2, DORA, SEC 8-K, HIPAA) | **Done**, 31 tests passing |
-| Jira incident panel (checklist-first design) | In progress |
-| Rovo agent that drafts notices | Planned |
-| MCP tools (`rovo:mcp`) | Planned |
+| Deadline engine (GDPR, NIS2, DORA, SEC 8-K, HIPAA) | **Done**, tested |
+| Incident panel, checklist-first design | **Built**, checked in a local demo; not yet deployed to Jira |
+| Admin page: which laws apply, time zone, bank holidays | **Built**, checked in a local demo |
+| Rovo agent + actions (`get-obligations`, `record-fact`, `mark-sent`) | Written; not yet deployed |
+| MCP server (`rovo:mcp`) exposing the same actions | Written; not yet deployed |
+| Hourly escalation comments (last quarter of a clock, and overdue) | Written and unit tested; not yet deployed |
 | Teamwork Graph owner lookup | Planned |
+
+![Breach Clock panel, local demo with sample data](docs/img/panel-local-demo.jpg)
+
+*The panel running in its local demo mode (`npm run build`, then open `static/ui/dist` on localhost). Same engine as in Jira, sample incident data.*
 
 ## How it works
 
@@ -63,11 +69,18 @@ npm install
 npm test
 ```
 
-Measured on 2026-12-10: **31 tests, 0 failures.**
+Measured on 2026-12-15: **40 tests, 0 failures.**
 
 - Exact cases taken from the legal texts (for example, SEC: determined Saturday 2026-12-12, due Thursday 2026-12-17).
 - Property-based tests with [fast-check](https://github.com/dubzzz/fast-check), 2,000 random dates per rule: SEC dates match a slow day-by-day reference and always land on a business day; DORA initial reports are never due after the 24-hour cap when classified in time; weekend relief only ever applies to non-working days and lands at noon on a working day.
+- Incident state tests: every input is validated (unknown facts, future times, bad numbers are refused), every change lands in the audit trail, mark sent / undo start and stop the right clocks, and escalation comments fire once per level and again only when a deadline moves. A property test runs 500 random action sequences.
 - Mutation checks: each rule boundary was broken on purpose (71 hours instead of 72, the SEC weekend rule, DORA late classification, HIPAA at exactly 500 people) to confirm a test fails.
+
+## Security
+
+- Every write checks, as the signed-in person, that they can edit the Jira issue; the organisation profile can only be changed by a Jira admin. These checks run on the server, not in the browser.
+- Only incident facts, deadlines and account ids are stored, in Forge storage. No incident text, no personal data of the people affected.
+- Error messages never include Jira responses or stack traces. The panel builds every element with text nodes, so incident data cannot inject markup.
 
 ## License
 
