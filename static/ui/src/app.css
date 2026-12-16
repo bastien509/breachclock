@@ -166,3 +166,8 @@ input[type=number] { width: 110px; }
 .bc-glance-list li { display: flex; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 1px solid var(--ds-border, #0b120e24); }
 .bc-glance-left { margin-left: auto; font-weight: 600; white-space: nowrap; background: none; }
 .bc-glance-hint { margin: 0; font-size: 12px; padding: 6px 8px; border-radius: 6px; border-left: 3px solid #F5C518; background: var(--ds-background-warning, #fff7d6); }
+.bc-banner-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.bc-banner-act .bc-btn { background: var(--ds-background-warning-bold, #F5CD47); color: var(--ds-text-warning-inverse, #172B4D); }
+.bc-team h3 { font-size: 13px; margin: 0 0 4px; }
+.bc-team ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.bc-team li { margin: 2px 0; }

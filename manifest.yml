@@ -154,7 +154,7 @@ modules:
   scheduledTrigger:
     - key: escalation
       function: escalate
-      interval: hour
+      interval: fiveMinute
   function:
     - key: resolver
       handler: index.handler

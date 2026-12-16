@@ -152,7 +152,10 @@ function obligationRow(o, now) {
 /** "Owner: Privacy Office (Aoife, Marco)" from the team chosen in settings (Teamwork Graph). */
 function ownerText(regime) {
   const o = state?.profile?.owners?.[regime];
-  if (!o) return '';
+  if (!o) {
+    const t = state?.responders?.teams?.[0];
+    return t ? ` · Alerts: ${t.name} (response team)` : '';
+  }
   const people = o.members.slice(0, 3).map((m) => m.name.split(' ')[0]).join(', ');
   return ` · Owner: ${o.name}${people ? ` (${people}${o.members.length > 3 ? ` +${o.members.length - 3}` : ''})` : ''}`;
 }
@@ -299,10 +302,24 @@ function panel() {
         h('div', { class: 'bc-eyebrow' }, 'No clock running'),
         h('div', {}, s.counts.waiting ? `${s.counts.waiting} notice(s) wait for a decision below.` : 'Nothing is owed on what is known so far.'))) : null,
 
+    s.awareConfirmed === false ? h('section', { class: 'bc-banner bc-banner-warn', role: 'alert' },
+      h('strong', {}, 'When did your team become aware? '),
+      `Every clock starts at ${utc(s.facts.awareAt)}, when this ticket was created. If you knew earlier, every deadline is earlier than shown.`,
+      ctx.canEdit ? h('div', { class: 'bc-banner-act' },
+        h('button', { class: 'bc-btn', disabled: busy, onclick: () => call('confirmAware') }, 'Yes, that is right'),
+        h('details', { class: 'bc-inline', 'data-fold': 'aware-early' }, h('summary', {}, 'We knew earlier'), timeField('awareAt', s.facts.awareAt, 'Became aware'))) : null) : null,
+
     h('section', { class: 'bc-aware' },
-      h('span', {}, 'Aware since ', h('strong', {}, utc(s.facts.awareAt))),
+      h('span', {}, 'Aware since ', h('strong', {}, utc(s.facts.awareAt)), s.awareConfirmed === false ? h('span', { class: 'bc-muted' }, ' (not confirmed)') : null),
       h('span', { class: 'bc-muted' }, firstAudit ? ` · recorded by ${personName(firstAudit.actor)}` : ''),
       ctx.canEdit ? h('details', { class: 'bc-inline', 'data-fold': 'aware' }, h('summary', {}, 'Change'), timeField('awareAt', s.facts.awareAt, 'Became aware')) : null),
+
+    s.responders?.teams?.length ? h('section', { class: 'bc-team' },
+      h('h3', {}, 'Response team', h('span', { class: 'bc-muted bc-small' }, ' · from Teamwork Graph')),
+      h('ul', {}, s.responders.teams.map((t) => h('li', {},
+        h('strong', {}, t.name), t.via ? h('span', { class: 'bc-muted' }, ` (${t.via}'s team)`) : null,
+        t.members.length ? `: ${t.members.slice(0, 6).join(', ')}${t.members.length > 6 ? ` +${t.members.length - 6}` : ''}` : ''))),
+      h('p', { class: 'bc-muted bc-small' }, 'Alerts go to the owner team set for each law, or to this team when none is set, with an email from Jira.')) : null,
 
     factsFirst ? factsBox : null,
 
@@ -360,7 +377,7 @@ function glance() {
       h('span', { class: `bc-chip bc-chip-${o.regime.toLowerCase()}` }, o.regime), ' ', o.title,
       h('span', { class: `bc-glance-left bc-lz-${o.status}` }, o.dueAt ? left(new Date(limitOf(o)).getTime() - now) : 'ASAP')))) : null,
     unanswered ? h('p', { class: 'bc-glance-hint' }, `${unanswered} ${unanswered > 1 ? 'questions decide' : 'question decides'} which laws apply. Answer them in the Breach Clock panel.`) : null,
-    h('p', { class: 'bc-muted bc-small' }, `Aware since ${utc(s.facts.awareAt)}`));
+    h('p', { class: 'bc-muted bc-small' }, `Aware since ${utc(s.facts.awareAt)}${s.awareConfirmed === false ? ' (not confirmed)' : ''}`));
 }
 
 // ---------------------------------------------------------------- admin

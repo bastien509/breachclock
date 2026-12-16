@@ -1,6 +1,6 @@
 // One interface, two backends: Forge (inside Jira) or a local demo that runs the same engine
 // in the browser, so the panel can be previewed and screenshotted without a Jira site.
-import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewOpenQuestions, withEffect, FACTS, InputError } from '../../../src/incident.js';
+import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewOpenQuestions, withEffect, FACTS, InputError, isAwareConfirmed, confirmAware } from '../../../src/incident.js';
 
 const isDemo = typeof location !== 'undefined'
   && (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('demo'));
@@ -65,6 +65,8 @@ function demoBackend() {
       nextDue: r.nextDue, counts: r.counts, audit: state.audit.slice(-50).reverse(), now: r.now,
       factLabels: Object.fromEntries(Object.entries(FACTS).map(([k, v]) => [k, v.label])),
       whatIf: previewOpenQuestions(state, profile),
+      awareConfirmed: isAwareConfirmed(state),
+      responders: { at: new Date(now).toISOString(), teams: [{ name: DEMO_TEAMS[1].name, via: 'Sam Okafor', members: DEMO_TEAMS[1].members.map((m) => m.name) }] },
     };
   };
   const wrap = (fn) => { try { return { ok: true, data: fn() }; } catch (e) { return { ok: false, error: e instanceof InputError ? e.message : 'Something went wrong.' }; } };
@@ -72,6 +74,7 @@ function demoBackend() {
     getIncident: () => view(),
     setFact: (p) => { state = withEffect(state, recordFact(state, p.key, p.value, 'u-aoife'), profile); return view(); },
     setSent: (p) => { state = withEffect(state, p.sent === false ? unmarkSent(state, p.id, 'u-aoife') : markSent(state, p.id, p.at, 'u-aoife'), profile); return view(); },
+    confirmAware: () => { state = confirmAware(state, 'u-aoife'); return view(); },
     postTimeline: () => ({ posted: true }),
     getProfile: () => profile,
     listTeams: () => DEMO_TEAMS,

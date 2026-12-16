@@ -17,11 +17,12 @@ Breach Clock does **not** store incident descriptions or comments, nor any perso
 ## What Breach Clock reads
 
 - Jira issues the signed-in person can see, to show the clocks on them and to check that person's edit permission.
-- Atlassian Teams and their members, through Teamwork Graph, when a Jira admin picks owner teams.
+- Atlassian Teams and their members, through Teamwork Graph, when a Jira admin picks owner teams, and the teams of an incident's assignee and reporter (its response team). The response team's names and account IDs are kept with the incident so alerts can reach them.
 
 ## What Breach Clock writes
 
 - Internal notes (never shown on the customer portal) on incidents: escalation warnings and, on request, the decision timeline.
+- Email notifications sent through Jira's own notification service when a deadline is close or overdue, to the incident's assignee, watchers and the people alerts are routed to.
 
 ## Retention and deletion
 

@@ -98,10 +98,29 @@ export function newIncident({ issueKey, createdAt, actor }, now = new Date()) {
     v: 1,
     issueKey,
     facts: { awareAt },
+    // The creation time is only a first guess: teams often knew earlier. Until someone confirms or
+    // corrects it, the panel, the agent and every escalation say so.
+    awareConfirmed: false,
     submissions: {},
     alerted: {},
-    audit: [{ at, actor, what: 'clock-started', detail: `Clock started at ${awareAt} (incident created).` }],
+    audit: [{ at, actor, what: 'clock-started', detail: `Clock started at ${awareAt} (incident created; awareness time not confirmed yet).` }],
   };
+}
+
+/** True once someone has confirmed or set the awareness time. Older incidents count it as confirmed if it was ever recorded. */
+export function isAwareConfirmed(state) {
+  if (state.awareConfirmed === true) return true;
+  if (state.awareConfirmed === false) return false;
+  return (state.audit || []).some((e) => e.what === 'fact' && e.key === 'awareAt');
+}
+
+/** Someone confirms that the team became aware when the ticket was created. */
+export function confirmAware(state, actor, now = new Date()) {
+  if (isAwareConfirmed(state)) return state;
+  return withAudit({ ...state, awareConfirmed: true }, {
+    at: new Date(now).toISOString(), actor, what: 'fact', key: 'awareConfirmed', value: state.facts.awareAt,
+    detail: `Confirmed the awareness time: ${state.facts.awareAt}`,
+  });
 }
 
 function withAudit(state, entry) {
@@ -113,7 +132,8 @@ export function recordFact(state, key, raw, actor, now = new Date()) {
   const value = normalizeFact(key, raw, now);
   const facts = { ...state.facts };
   if (value === null) delete facts[key]; else facts[key] = value;
-  return withAudit({ ...state, facts }, {
+  const next = key === 'awareAt' ? { ...state, facts, awareConfirmed: true } : { ...state, facts };
+  return withAudit(next, {
     at: new Date(now).toISOString(), actor, what: 'fact', key, value,
     detail: `${FACTS[key].label}: ${value === null ? 'not known' : value === true ? 'yes' : value === false ? 'no' : value}`,
   });
@@ -163,9 +183,20 @@ export function evaluate(state, profile, now = new Date()) {
   return { ...r, counts, facts: state.facts, now: new Date(now).toISOString() };
 }
 
+const HOUR = 3600000;
+
 /**
- * Which obligations need an escalation comment now: under a quarter of their time left, or
- * overdue. Each level is posted once per obligation, so a scheduled run never repeats itself.
+ * How long before the limit the warning goes out: the last quarter of the window, but never
+ * less than 2 hours (or half of a very short window). DORA's 4-hour notice is warned 2 hours
+ * ahead, GDPR's 72 hours 18 hours ahead.
+ */
+export function warnBefore(windowMs) {
+  return Math.min(Math.max(windowMs / 4, 2 * HOUR), windowMs / 2);
+}
+
+/**
+ * Which obligations need an escalation now: inside the warning window, or overdue. Each level is
+ * posted once per obligation and due time, so the five-minute run never repeats itself.
  */
 export function dueAlerts(state, profile, now = new Date()) {
   const { obligations } = evaluate(state, profile, now);
@@ -175,13 +206,28 @@ export function dueAlerts(state, profile, now = new Date()) {
     const limit = new Date(o.graceUntil || o.dueAt).getTime();
     const start = new Date(o.startEvent.at).getTime();
     const left = limit - new Date(now).getTime();
-    const level = left <= 0 ? 'overdue' : left <= (limit - start) / 4 ? 'quarter' : null;
+    const level = left <= 0 ? 'overdue' : left <= warnBefore(limit - start) ? 'quarter' : null;
     if (!level) continue;
     const key = `${o.id}:${level}:${o.dueAt}`;
     if (state.alerted && state.alerted[key]) continue;
     alerts.push({ key, level, obligation: o });
   }
   return alerts;
+}
+
+/**
+ * Who an escalation goes to, in order: the owner team an admin chose for that law (Teamwork
+ * Graph), else the incident's response team (the Teamwork Graph teams of its assignee and
+ * reporter), else the assignee. At most `max` people, each once.
+ */
+export function alertRecipients({ owner, responders, assigneeId }, max = 5) {
+  const out = [];
+  const add = (p) => { if (p?.accountId && !out.some((x) => x.accountId === p.accountId)) out.push({ accountId: p.accountId, name: p.name || '' }); };
+  let via = 'assignee';
+  if (owner?.members?.length) { owner.members.forEach(add); via = `owner team ${owner.name}`; }
+  else if (responders?.teams?.length) { responders.teams.flatMap((t) => t.members || []).forEach(add); via = `response team ${responders.teams.map((t) => t.name).join(', ')}`; }
+  if (assigneeId) add({ accountId: assigneeId, name: 'assignee' });
+  return { people: out.slice(0, max), via };
 }
 
 export function withAlerted(state, keys, now = new Date()) {

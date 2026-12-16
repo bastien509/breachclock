@@ -17,6 +17,9 @@ Breach Clock is an Atlassian Forge app for Jira Service Management. It records t
 - **Unknown never silently stops a clock.** "Not sure" keeps a clock running until someone rules the law out, and the panel says why.
 - **A record a regulator can read.** Every decision is stored with who made it, when, and which notices it started or stopped. One click posts that timeline on the incident as an internal note (the record GDPR Article 33(5) asks for); Rovo and MCP read it with `get-timeline`.
 - **DORA done properly.** Initial, intermediate and final reports, including the weekend and bank holiday relief of RTS 2025/301 Article 5(4) and the entity types that do not get it.
+- **The right people hear about it, in time.** Every five minutes Breach Clock checks every running clock. It warns in the last quarter of a clock and never less than 2 hours ahead (DORA's 4-hour notice is warned 2 hours before), then again when overdue. Each alert is an internal comment that @mentions the people responsible, plus an email from Jira.
+- **Teamwork Graph knows who is responding.** For every incident, Breach Clock reads the Atlassian teams of the assignee and reporter from Teamwork Graph and shows the response team in the panel. Alerts go to the owner team an admin chose for each law, or to this response team when none is set.
+- **No silent guess about when you knew.** A clock starts when the ticket is created, but teams often knew earlier. Until someone confirms or corrects the awareness time, the panel asks, the Rovo agent asks, and every alert says the deadline may be earlier.
 - **Deadlines come from plain rules, never from AI**, and every one cites the official article with a short quote.
 
 ## Status
@@ -31,11 +34,12 @@ Running on a Jira Service Management test site (Forge development environment) s
 | Sidebar glance on every incident (no click needed) | **Working in Jira** |
 | Decision timeline, posted as an internal note | **Working in Jira** |
 | Admin page: which laws apply, time zone, bank holidays | **Working in Jira** |
-| Clock starts when an incident is created (trigger) | **Working in Jira** |
-| Hourly escalation (last quarter of a clock, and overdue), as internal notes customers never see | **Working in Jira**: seen firing on 2026-12-16 |
+| Clock starts when an incident is created (trigger), with an "is this when you became aware?" check | **Working in Jira** |
+| Escalation every five minutes (warning at the last quarter and at least 2 hours ahead, then overdue): internal note with @mentions, plus a Jira email | **Working in Jira**: seen firing on 2026-12-16 |
+| Teamwork Graph response team on every incident (teams of the assignee and reporter, with members) | **Working in Jira** |
 | Rovo agent + actions (`get-obligations`, `preview-fact`, `record-fact`, `mark-sent`, `get-timeline`) | **Working in Jira**; Rovo asks the person to confirm every write |
-| Teamwork Graph owner routing: an owner team per law, shown on every notice and @mentioned in escalations | Built and unit tested; queries checked against the site's Teamwork Graph. Its scopes need an organisation admin's approval, so they are held back from the deployed build until then |
-| MCP server (`rovo:mcp`) exposing the same actions | Deployed; external access needs the same organisation admin step |
+| Teamwork Graph owner routing: an owner team per law, chosen by a Jira admin from their Atlassian teams, shown on every notice and @mentioned in alerts | **Working in Jira** |
+| MCP server (`rovo:mcp`) exposing the same actions | Deployed |
 
 ![Breach Clock panel on a Jira Service Management incident](docs/img/panel-in-jira.jpg)
 
@@ -51,7 +55,7 @@ Running on a Jira Service Management test site (Forge development environment) s
 
 ![Escalation notes](docs/img/escalation-internal-notes.jpg)
 
-*Hourly escalation on a test incident whose awareness time was moved back 56 hours: one overdue notice and two in their last quarter, posted as internal notes.*
+*Escalation alerts on a test incident whose awareness time was moved back 56 hours: one overdue notice and two in their warning window, posted as internal notes.*
 
 ![Rovo agent recording a DORA classification](docs/img/rovo-agent-in-jira.jpg)
 
@@ -67,7 +71,9 @@ flowchart LR
   D --> E[Incident panel<br/>checklist + countdowns]
   D --> F[Rovo agent<br/>drafts the notices]
   D --> G[MCP tools<br/>for other AI clients]
-  H[Teamwork Graph<br/>team that owns the service] --> E
+  H[Teamwork Graph<br/>response team + owner team per law] --> E
+  H --> I[Alerts every 5 min<br/>@mentions + Jira email]
+  D --> I
 ```
 
 The engine decides deadlines with plain rules, never with AI. AI only drafts and explains. If a fact is not known yet (is personal data involved? is it major?), the clock runs anyway and says why: a clock you can stop is safer than a deadline you never saw.
@@ -101,7 +107,7 @@ npm install
 npm test
 ```
 
-Measured on 2026-12-16: **57 tests, 0 failures.**
+Measured on 2026-12-16: **63 tests, 0 failures.**
 
 - Exact cases taken from the legal texts (for example, SEC: determined Saturday 2026-12-12, due Thursday 2026-12-17).
 - Property-based tests with [fast-check](https://github.com/dubzzz/fast-check), 2,000 random dates per rule: SEC dates match a slow day-by-day reference and always land on a business day; DORA initial reports are never due after the 24-hour cap when classified in time; weekend relief only ever applies to non-working days and lands at noon on a working day.
@@ -109,13 +115,15 @@ Measured on 2026-12-16: **57 tests, 0 failures.**
 - What-if tests: a preview always equals what recording the answer really does, and a preview never changes stored state.
 - Timeline tests: each decision carries the notices it changed, entries stay in time order, and plain words replace status codes.
 - Owner tests: only real team ids are accepted, and only teams the admin can see in Teamwork Graph.
+- Alert tests: DORA's 4-hour notice is warned with 2 hours left and a five-minute check never jumps straight to overdue; alerts go to the owner team, else the Teamwork Graph response team, plus the assignee, at most five people; the awareness time stays "not confirmed" until someone confirms or corrects it.
 - Mutation checks: each rule boundary was broken on purpose (71 hours instead of 72, the SEC weekend rule, DORA late classification, HIPAA at exactly 500 people) to confirm a test fails.
 
 ## Security
 
 - Every write checks, as the signed-in person, that they can edit the Jira issue; the organisation profile can only be changed by a Jira admin. These checks run on the server, not in the browser.
 - Only incident facts, deadlines and account ids are stored, in Forge storage. No incident text, no personal data of the people affected.
-- Escalation and timeline notes are Jira Service Management internal notes, never shown to customers on the portal.
+- Escalation and timeline notes are Jira Service Management internal notes, never shown to customers on the portal. Alert emails go through Jira's own notification service to the assignee, watchers and the routed team.
+- Teamwork Graph is read as the signed-in person, so the response team only shows teams that person can see.
 - Error messages never include Jira responses or stack traces. The panel builds every element with text nodes, so incident data cannot inject markup.
 
 ## License
