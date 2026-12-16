@@ -1,7 +1,9 @@
 // Forge entry points: the panel resolver, the admin settings, Rovo / MCP actions,
 // the incident-created trigger and the hourly escalation run.
-import Resolver from '@forge/resolver';
-import api, { route } from '@forge/api';
+// Named imports only: these packages are CommonJS, and Forge's bundler does not unwrap their
+// default export for ES modules ("Resolver is not a constructor" on the first deploy).
+import { makeResolver } from '@forge/resolver';
+import { asUser, asApp, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import {
   InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile,
@@ -24,20 +26,20 @@ function checkIssueKey(issueKey) {
 
 /** The person asking must be able to see the issue; Jira decides, as that person. */
 async function issueAsUser(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=created,issuetype,summary`);
+  const res = await asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=created,issuetype,summary`);
   if (res.status === 404 || res.status === 403 || res.status === 401) throw new Forbidden('You cannot see this issue.');
   if (!res.ok) throw new Error(`Jira answered ${res.status}`);
   return res.json();
 }
 
 async function requireEdit(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=EDIT_ISSUES`);
+  const res = await asUser().requestJira(route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=EDIT_ISSUES`);
   const body = res.ok ? await res.json() : null;
   if (!body?.permissions?.EDIT_ISSUES?.havePermission) throw new Forbidden('You need permission to edit this issue.');
 }
 
 async function requireJiraAdmin() {
-  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+  const res = await asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
   const body = res.ok ? await res.json() : null;
   if (!body?.permissions?.ADMINISTER?.havePermission) throw new Forbidden('Only Jira admins can change the organisation profile.');
 }
@@ -93,14 +95,14 @@ const publicView = ({ state, profile, result }) => ({
 
 // ---------------------------------------------------------------- panel + admin resolver
 
-const resolver = new Resolver();
+const definitions = {};
 
-resolver.define('getIncident', safe(async ({ context }) => {
+definitions.getIncident = (safe(async ({ context }) => {
   const issueKey = checkIssueKey(context.extension?.issue?.key);
   return publicView(await viewFor(issueKey, context.accountId));
 }));
 
-resolver.define('setFact', safe(async ({ payload, context }) => {
+definitions.setFact = (safe(async ({ payload, context }) => {
   const issueKey = checkIssueKey(context.extension?.issue?.key);
   await requireEdit(issueKey);
   const v = await viewFor(issueKey, context.accountId);
@@ -109,7 +111,7 @@ resolver.define('setFact', safe(async ({ payload, context }) => {
   return publicView({ ...v, state: next, result: evaluate(next, v.profile) });
 }));
 
-resolver.define('setSent', safe(async ({ payload, context }) => {
+definitions.setSent = (safe(async ({ payload, context }) => {
   const issueKey = checkIssueKey(context.extension?.issue?.key);
   await requireEdit(issueKey);
   const v = await viewFor(issueKey, context.accountId);
@@ -120,16 +122,16 @@ resolver.define('setSent', safe(async ({ payload, context }) => {
   return publicView({ ...v, state: next, result: evaluate(next, v.profile) });
 }));
 
-resolver.define('getProfile', safe(async () => getProfile()));
+definitions.getProfile = (safe(async () => getProfile()));
 
-resolver.define('setProfile', safe(async ({ payload }) => {
+definitions.setProfile = (safe(async ({ payload }) => {
   await requireJiraAdmin();
   const profile = normalizeProfile(payload);
   await kvs.set(PROFILE_KEY, profile);
   return profile;
 }));
 
-export const handler = resolver.getDefinitions();
+export const handler = makeResolver(definitions);
 
 // ---------------------------------------------------------------- Rovo + MCP actions
 
@@ -232,7 +234,7 @@ export async function escalate() {
         const text = a.level === 'overdue'
           ? `Breach Clock: "${o.title}" (${o.regime}) is overdue by ${fmtLeft(ms)}. It was due ${limit}. If you send it now, record why it is late.`
           : `Breach Clock: "${o.title}" (${o.regime}) has ${fmtLeft(ms)} left, due ${limit}. Recipient: ${o.recipient}.`;
-        const res = await api.asApp().requestJira(route`/rest/api/3/issue/${state.issueKey}/comment`, {
+        const res = await asApp().requestJira(route`/rest/api/3/issue/${state.issueKey}/comment`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(adfComment(text, o.source.url)),
         });

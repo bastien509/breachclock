@@ -5,7 +5,6 @@ modules:
       resolver:
         function: resolver
       render: default
-      viewportSize: large
       title: Breach Clock
       icon: resource:ui;icon.svg
   jira:adminPage:
@@ -141,6 +140,7 @@ app:
 permissions:
   scopes:
     - read:jira-work
+    - read:jira-user
     - write:jira-work
     - storage:app
   content:
