@@ -6,7 +6,7 @@ When a breach is reported, the first hours decide everything. GDPR gives 72 hour
 
 Breach Clock is an Atlassian Forge app for Jira Service Management. It records the moments that start each clock (who knew, when, and what was decided), works out which notices are owed, to whom and by when, and keeps every countdown in the incident where the team already works.
 
-**Demo video (3 min):** [youtube.com/watch?v=9je5kf9sz8I](https://www.youtube.com/watch?v=9je5kf9sz8I)
+**Demo video (3 min):** [youtube.com/watch?v=6ObPYackwlE](https://www.youtube.com/watch?v=6ObPYackwlE)
 
 > Built for [Codegeist 2026](https://codegeist2026.devpost.com/), category *Apps for Specialized Industries*.
 > Breach Clock helps teams track deadlines. It is not legal advice: confirm every notice with your counsel.
