@@ -11,19 +11,26 @@ Breach Clock is an Atlassian Forge app for Jira Service Management. It records t
 
 ## Status
 
+Running on a Jira Service Management test site (Forge development environment) since 2026-12-16.
+
 | Part | State |
 | --- | --- |
 | Deadline engine (GDPR, NIS2, DORA, SEC 8-K, HIPAA) | **Done**, tested |
-| Incident panel, checklist-first design | **Built**, checked in a local demo; not yet deployed to Jira |
-| Admin page: which laws apply, time zone, bank holidays | **Built**, checked in a local demo |
-| Rovo agent + actions (`get-obligations`, `record-fact`, `mark-sent`) | Written; not yet deployed |
-| MCP server (`rovo:mcp`) exposing the same actions | Written; not yet deployed |
-| Hourly escalation comments (last quarter of a clock, and overdue) | Written and unit tested; not yet deployed |
+| Incident panel, checklist-first design | **Working in Jira** |
+| Admin page: which laws apply, time zone, bank holidays | **Working in Jira** |
+| Clock starts when an incident is created (trigger) | **Working in Jira** |
+| Rovo agent + actions (`get-obligations`, `record-fact`, `mark-sent`) | **Working in Jira**; Rovo asks the person to confirm every write |
+| MCP server (`rovo:mcp`) exposing the same actions | Deployed; not yet tested from an outside MCP client |
+| Hourly escalation comments (last quarter of a clock, and overdue) | Deployed and unit tested; not yet seen firing in Jira |
 | Teamwork Graph owner lookup | Planned |
 
-![Breach Clock panel, local demo with sample data](docs/img/panel-local-demo.jpg)
+![Breach Clock panel on a Jira Service Management incident](docs/img/panel-in-jira.jpg)
 
-*The panel running in its local demo mode (`npm run build`, then open `static/ui/dist` on localhost). Same engine as in Jira, sample incident data.*
+*Breach Clock on incident INC-1 in Jira Service Management. The clock started when the incident was created.*
+
+![Rovo agent recording a DORA classification](docs/img/rovo-agent-in-jira.jpg)
+
+*The Breach Clock Rovo agent after recording "classified as major at 03:30 UTC": the DORA initial notification is now due at 07:30 UTC, 4 hours later, with the article cited. When a time in the future was given by mistake, the server refused it and the agent explained why.*
 
 ## How it works
 
