@@ -8,7 +8,7 @@ import { kvs, WhereConditions } from '@forge/kvs';
 import { myTeams, teamMembers } from './graph.js';
 import { parseOwnerChoice, buildOwners, mentionNodes, ownerFor } from './owners.js';
 import {
-  InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewFact, previewOpenQuestions,
+  InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewFact, previewOpenQuestions, withEffect, timelineText,
   dueAlerts, withAlerted, FACTS,
 } from './incident.js';
 import { OBLIGATIONS } from './engine/engine.js';
@@ -109,7 +109,7 @@ definitions.setFact = (safe(async ({ payload, context }) => {
   const issueKey = checkIssueKey(context.extension?.issue?.key);
   await requireEdit(issueKey);
   const v = await viewFor(issueKey, context.accountId);
-  const next = recordFact(v.state, payload.key, payload.value, context.accountId);
+  const next = withEffect(v.state, recordFact(v.state, payload.key, payload.value, context.accountId), v.profile);
   await save(next);
   return publicView({ ...v, state: next, result: evaluate(next, v.profile) });
 }));
@@ -118,9 +118,9 @@ definitions.setSent = (safe(async ({ payload, context }) => {
   const issueKey = checkIssueKey(context.extension?.issue?.key);
   await requireEdit(issueKey);
   const v = await viewFor(issueKey, context.accountId);
-  const next = payload.sent === false
+  const next = withEffect(v.state, payload.sent === false
     ? unmarkSent(v.state, payload.id, context.accountId)
-    : markSent(v.state, payload.id, payload.at, context.accountId);
+    : markSent(v.state, payload.id, payload.at, context.accountId), v.profile);
   await save(next);
   return publicView({ ...v, state: next, result: evaluate(next, v.profile) });
 }));
@@ -149,6 +149,41 @@ definitions.setProfile = (safe(async ({ payload, context }) => {
   }
   await kvs.set(PROFILE_KEY, profile);
   return profile;
+}));
+
+/** Display names for the people in the audit trail, looked up once each. */
+async function namesFor(state) {
+  const ids = [...new Set(state.audit.map((e) => e.actor))].filter((id) => id && id !== 'app' && id !== 'rovo').slice(0, 20);
+  const names = {};
+  await Promise.all(ids.map(async (id) => {
+    const res = await asApp().requestJira(route`/rest/api/3/user?accountId=${id}`);
+    if (res.ok) names[id] = (await res.json()).displayName;
+  }));
+  return names;
+}
+
+async function timelineFor(v) {
+  return timelineText(v.state, v.profile, await namesFor(v.state));
+}
+
+/** Posts the decision timeline on the incident as an internal note, for the record. */
+definitions.postTimeline = (safe(async ({ context }) => {
+  const issueKey = checkIssueKey(context.extension?.issue?.key);
+  await requireEdit(issueKey);
+  const v = await viewFor(issueKey, context.accountId);
+  const text = await timelineFor(v);
+  const res = await asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      body: { type: 'doc', version: 1, content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Breach Clock decision timeline', marks: [{ type: 'strong' }] }] },
+        { type: 'codeBlock', content: [{ type: 'text', text }] },
+      ] },
+      properties: [{ key: 'sd.public.comment', value: { internal: true } }],
+    }),
+  });
+  if (!res.ok) throw new Error(`timeline comment ${res.status}`);
+  return { posted: true };
 }));
 
 export const handler = makeResolver(definitions);
@@ -193,9 +228,15 @@ export const recordFactAction = (payload, context) => runAction(async () => {
   await requireEdit(issueKey);
   const actor = context?.principal?.accountId || 'rovo';
   const v = await viewFor(issueKey, actor);
-  const next = recordFact(v.state, String(payload.fact || ''), payload.value, actor);
+  const next = withEffect(v.state, recordFact(v.state, String(payload.fact || ''), payload.value, actor), v.profile);
   await save(next);
   return brief(evaluate(next, v.profile), v.profile);
+});
+
+export const getTimelineAction = (payload, context) => runAction(async () => {
+  const issueKey = issueFromAction(payload);
+  const v = await viewFor(issueKey, context?.principal?.accountId || 'rovo');
+  return { timeline: await timelineFor(v) };
 });
 
 export const previewFactAction = (payload, context) => runAction(async () => {
@@ -210,7 +251,7 @@ export const markSentAction = (payload, context) => runAction(async () => {
   await requireEdit(issueKey);
   const actor = context?.principal?.accountId || 'rovo';
   const v = await viewFor(issueKey, actor);
-  const next = markSent(v.state, String(payload.obligationId || ''), payload.sentAt, actor);
+  const next = withEffect(v.state, markSent(v.state, String(payload.obligationId || ''), payload.sentAt, actor), v.profile);
   await save(next);
   return brief(evaluate(next, v.profile), v.profile);
 });

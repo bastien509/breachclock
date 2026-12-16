@@ -87,6 +87,7 @@ async function call(name, payload) {
     const r = await backend.invoke(name, payload);
     if (!r.ok) { toast(r.error); return; }
     if (name === 'setProfile') { ctx.profile = r.data; toast('Saved. Every incident now uses this profile.', 'ok'); }
+    else if (name === 'postTimeline') toast('Timeline posted as an internal note on this incident.', 'ok');
     else state = r.data;
   } catch {
     toast('Could not reach Breach Clock. Try again.');
@@ -155,6 +156,20 @@ function ownerText(regime) {
   const people = o.members.slice(0, 3).map((m) => m.name.split(' ')[0]).join(', ');
   return ` · Owner: ${o.name}${people ? ` (${people}${o.members.length > 3 ? ` +${o.members.length - 3}` : ''})` : ''}`;
 }
+
+/** "stopped NIS2: Send the early warning" from an audit entry's recorded effect. */
+function effectText(e) {
+  if (!e) return '';
+  const name = (id) => {
+    const o = state?.obligations?.find((x) => x.id === id);
+    return o ? `${o.regime}: ${o.title}` : id.split('-')[0].toUpperCase();
+  };
+  const part = (verb, ids) => (ids?.length ? `${verb} ${ids.map(name).join('; ')}` : null);
+  return [part('started', e.started), part('stopped', e.stopped), part('moved', e.moved), part('ruled out', e.dropped)].filter(Boolean).join(' · ');
+}
+
+const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g;
+const readable = (text) => String(text).replace(ISO, (iso) => utc(iso));
 
 const QUESTIONS = [
   { regime: 'gdprController', key: 'personalData', q: 'Is personal data affected?', type: 'tri' },
@@ -311,9 +326,12 @@ function panel() {
       h('ul', {}, s.skipped.map((x) => h('li', {}, h('strong', {}, x.regime), ' — ', x.reason)))) : null,
 
     h('details', { class: 'bc-fold' },
-      h('summary', {}, `Activity (${s.audit.length})`),
+      h('summary', {}, `Decision timeline (${s.audit.length})`),
+      h('p', { class: 'bc-muted bc-small' }, 'Who decided what, when, and which notices it changed. Keep it for GDPR Article 33(5) and for regulators who ask how the incident was handled.'),
       h('ul', { class: 'bc-audit' }, s.audit.map((a) => h('li', {},
-        h('span', { class: 'bc-muted' }, utc(a.at)), ' ', personName(a.actor), ': ', a.detail)))),
+        h('span', { class: 'bc-muted' }, utc(a.at)), ' ', personName(a.actor), ': ', readable(a.detail),
+        effectText(a.effect) ? h('span', { class: 'bc-effect' }, ' → ', effectText(a.effect)) : null))),
+      ctx.canEdit ? h('button', { class: 'bc-btn', disabled: busy, onclick: () => call('postTimeline') }, 'Post timeline to the incident (internal note)') : null),
 
     h('footer', { class: 'bc-foot bc-muted bc-small' }, 'Deadlines follow the cited official text. Breach Clock is not legal advice.'));
 }

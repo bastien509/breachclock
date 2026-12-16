@@ -198,17 +198,15 @@ const LIVE = new Set(['running', 'overdue', 'asap']);
  * What one answer would change, before anyone records it: which notices start, which stop,
  * and which move their due time. Pure, so the panel, Rovo and MCP all show the same answer.
  */
-export function previewFact(state, profile, key, raw, now = new Date()) {
-  const value = normalizeFact(key, raw, now);
-  const before = evaluate(state, profile, now).obligations;
-  const after = evaluate({ ...state, facts: { ...state.facts, [key]: value } }, profile, now).obligations;
-  const byId = (list) => new Map(list.map((o) => [o.id, o]));
-  const b = byId(before);
-  const a = byId(after);
+/** What changed between two evaluations: notices started, stopped, moved or ruled out. */
+export function diffObligations(before, after) {
+  const b = new Map(before.map((o) => [o.id, o]));
+  const a = new Map(after.map((o) => [o.id, o]));
   const brief = (o) => ({ id: o.id, regime: o.regime, title: o.title, dueAt: o.graceUntil || o.dueAt || null });
   const started = [];
   const stopped = [];
   const moved = [];
+  const dropped = [];
   for (const [id, o] of a) {
     const was = b.get(id);
     const liveNow = LIVE.has(o.status);
@@ -220,7 +218,6 @@ export function previewFact(state, profile, key, raw, now = new Date()) {
       if (from !== to) moved.push({ ...brief(o), from, to });
     }
   }
-  const dropped = [];
   for (const [id, o] of b) {
     const now2 = a.get(id);
     if (LIVE.has(o.status)) {
@@ -228,7 +225,74 @@ export function previewFact(state, profile, key, raw, now = new Date()) {
     } else if (o.status === 'waiting' && !now2) dropped.push(brief(o));
   }
   const unchanged = !started.length && !stopped.length && !moved.length && !dropped.length;
-  return { key, value: raw, started, stopped, moved, dropped, unchanged };
+  return { started, stopped, moved, dropped, unchanged };
+}
+
+/**
+ * What one answer would change, before anyone records it: which notices start, which stop,
+ * and which move their due time. Pure, so the panel, Rovo and MCP all show the same answer.
+ */
+export function previewFact(state, profile, key, raw, now = new Date()) {
+  const value = normalizeFact(key, raw, now);
+  const before = evaluate(state, profile, now).obligations;
+  const after = evaluate({ ...state, facts: { ...state.facts, [key]: value } }, profile, now).obligations;
+  return { key, value: raw, ...diffObligations(before, after) };
+}
+
+/**
+ * Stamps the newest audit entry with what it changed, so the timeline shows each decision
+ * next to its effect ("NIS2 ruled out: stopped 2 notices"). Called after every write.
+ */
+export function withEffect(prev, next, profile, now = new Date()) {
+  const d = diffObligations(evaluate(prev, profile, now).obligations, evaluate(next, profile, now).obligations);
+  if (d.unchanged) return next;
+  const ids = (list) => list.map((o) => o.id);
+  const effect = { started: ids(d.started), stopped: ids(d.stopped), moved: ids(d.moved), dropped: ids(d.dropped) };
+  const audit = [...next.audit];
+  audit[audit.length - 1] = { ...audit[audit.length - 1], effect };
+  return { ...next, audit };
+}
+
+const TITLES = {};
+function titleOf(id, obligations) {
+  if (!TITLES[id]) {
+    const o = obligations.find((x) => x.id === id);
+    if (o) TITLES[id] = `${o.regime} "${o.title}"`;
+  }
+  return TITLES[id] || id;
+}
+
+/**
+ * A plain-text record of who decided what, when, and which notices it changed: the record
+ * GDPR Article 33(5) asks controllers to keep, and a base for regulators' "timeline" fields.
+ */
+export function timelineText(state, profile, names = {}, now = new Date()) {
+  const r = evaluate(state, profile, now);
+  const all = computeObligations({ ...engineInput(state, profile), facts: {} }, now).obligations.concat(r.obligations);
+  const who = (id) => names[id] || (id === 'app' ? 'Breach Clock' : id === 'rovo' ? 'Rovo' : 'a teammate');
+  const lines = [];
+  lines.push(`Breach Clock timeline for ${state.issueKey}`);
+  lines.push(`Aware since ${state.facts.awareAt}. Generated ${new Date(now).toISOString()}.`);
+  lines.push('');
+  for (const e of state.audit) {
+    let line = `${e.at}  ${who(e.actor)}: ${e.detail}`;
+    if (e.effect) {
+      const part = (verb, ids) => (ids?.length ? `${verb} ${ids.map((id) => titleOf(id, all)).join(', ')}` : null);
+      const fx = [part('started', e.effect.started), part('stopped', e.effect.stopped), part('moved', e.effect.moved), part('ruled out', e.effect.dropped)].filter(Boolean);
+      if (fx.length) line += ` -> ${fx.join('; ')}`;
+    }
+    lines.push(line);
+  }
+  lines.push('');
+  lines.push('Status now:');
+  for (const o of r.obligations) {
+    const due = o.graceUntil || o.dueAt;
+    lines.push(`- ${o.regime} ${o.title}: ${o.status}${o.submittedAt ? `, sent ${o.submittedAt}` : due ? `, due ${due}` : ''}`);
+  }
+  for (const x of r.skipped) lines.push(`- ${x.regime}: not applicable. ${x.reason}`);
+  lines.push('');
+  lines.push('Deadlines follow the cited official texts. Not legal advice.');
+  return lines.join('\n');
 }
 
 /** Choices worth previewing for each open yes/no or risk question that applies to this profile. */

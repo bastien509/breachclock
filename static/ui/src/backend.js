@@ -1,6 +1,6 @@
 // One interface, two backends: Forge (inside Jira) or a local demo that runs the same engine
 // in the browser, so the panel can be previewed and screenshotted without a Jira site.
-import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewOpenQuestions, FACTS, InputError } from '../../../src/incident.js';
+import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewOpenQuestions, withEffect, FACTS, InputError } from '../../../src/incident.js';
 
 const isDemo = typeof location !== 'undefined'
   && (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('demo'));
@@ -49,12 +49,12 @@ function demoBackend() {
   profile.owners = { GDPR: own(DEMO_TEAMS[0]), NIS2: own(DEMO_TEAMS[1]), DORA: own(DEMO_TEAMS[1]) };
   let state = newIncident({ issueKey: 'INC-42', createdAt: new Date(now - 31 * H - 14 * 60000).toISOString(), actor: 'u-aoife' }, new Date(now - 31 * H));
   const at = (h) => new Date(now - h * H);
-  state = recordFact(state, 'personalData', 'yes', 'u-marco', at(30));
-  state = recordFact(state, 'riskToIndividuals', 'high', 'u-marco', at(29));
-  state = recordFact(state, 'nis2Significant', 'yes', 'u-aoife', at(28));
-  state = markSent(state, 'nis2-early-warning', at(9).toISOString(), 'u-aoife', at(9));
-  state = recordFact(state, 'doraMajor', 'yes', 'u-sam', at(3));
-  state = recordFact(state, 'doraMajorClassifiedAt', at(2.5).toISOString(), 'u-sam', at(2.5));
+  state = withEffect(state, recordFact(state, 'personalData', 'yes', 'u-marco', at(30)), profile, at(30));
+  state = withEffect(state, recordFact(state, 'riskToIndividuals', 'high', 'u-marco', at(29)), profile, at(29));
+  state = withEffect(state, recordFact(state, 'nis2Significant', 'yes', 'u-aoife', at(28)), profile, at(28));
+  state = withEffect(state, markSent(state, 'nis2-early-warning', at(9).toISOString(), 'u-aoife', at(9)), profile, at(9));
+  state = withEffect(state, recordFact(state, 'doraMajor', 'yes', 'u-sam', at(3)), profile, at(3));
+  state = withEffect(state, recordFact(state, 'doraMajorClassifiedAt', at(2.5).toISOString(), 'u-sam', at(2.5)), profile, at(2.5));
   if (params.has('fresh')) state = newIncident({ issueKey: 'INC-43', createdAt: at(0.2).toISOString(), actor: 'u-aoife' }, at(0.2));
   const people = { 'u-aoife': 'Aoife Byrne', 'u-marco': 'Marco Rossi', 'u-sam': 'Sam Okafor' };
 
@@ -70,8 +70,9 @@ function demoBackend() {
   const wrap = (fn) => { try { return { ok: true, data: fn() }; } catch (e) { return { ok: false, error: e instanceof InputError ? e.message : 'Something went wrong.' }; } };
   const handlers = {
     getIncident: () => view(),
-    setFact: (p) => { state = recordFact(state, p.key, p.value, 'u-aoife'); return view(); },
-    setSent: (p) => { state = p.sent === false ? unmarkSent(state, p.id, 'u-aoife') : markSent(state, p.id, p.at, 'u-aoife'); return view(); },
+    setFact: (p) => { state = withEffect(state, recordFact(state, p.key, p.value, 'u-aoife'), profile); return view(); },
+    setSent: (p) => { state = withEffect(state, p.sent === false ? unmarkSent(state, p.id, 'u-aoife') : markSent(state, p.id, p.at, 'u-aoife'), profile); return view(); },
+    postTimeline: () => ({ posted: true }),
     getProfile: () => profile,
     listTeams: () => DEMO_TEAMS,
     setProfile: (p) => {

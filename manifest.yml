@@ -25,11 +25,13 @@ modules:
         - We classified it as a major DORA incident just now
         - What changes if no personal data was affected?
         - Which notifications do not apply, and why?
+        - Give me the decision timeline for the regulator
       actions:
         - get-obligations
         - preview-fact
         - record-fact
         - mark-sent
+        - get-timeline
   action:
     - key: get-obligations
       name: Get breach obligations
@@ -37,6 +39,17 @@ modules:
       actionVerb: GET
       description: Lists the legal notices owed for a Jira incident, with recipient,
         status, due time, official source and the notices that do not apply.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira incident key, for example INC-12.
+    - key: get-timeline
+      name: Get the decision timeline
+      function: getTimeline
+      actionVerb: GET
+      description: Returns who recorded each incident fact and when, which notices each decision started or stopped, and the status of every notice.
       inputs:
         issueKey:
           title: Issue key
@@ -121,6 +134,7 @@ modules:
         - preview-fact
         - record-fact
         - mark-sent
+        - get-timeline
   trigger:
     - key: incident-created
       function: onCreated
@@ -139,6 +153,8 @@ modules:
       handler: index.recordFactAction
     - key: previewFact
       handler: index.previewFactAction
+    - key: getTimeline
+      handler: index.getTimelineAction
     - key: markSent
       handler: index.markSentAction
     - key: onCreated
