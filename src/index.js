@@ -6,7 +6,7 @@ import { makeResolver } from '@forge/resolver';
 import { asUser, asApp, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import {
-  InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile,
+  InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewFact, previewOpenQuestions,
   dueAlerts, withAlerted, FACTS,
 } from './incident.js';
 import { OBLIGATIONS } from './engine/engine.js';
@@ -90,6 +90,7 @@ const publicView = ({ state, profile, result }) => ({
   counts: result.counts,
   audit: state.audit.slice(-50).reverse(),
   factLabels: Object.fromEntries(Object.entries(FACTS).map(([k, v]) => [k, v.label])),
+  whatIf: previewOpenQuestions(state, profile),
   now: result.now,
 });
 
@@ -172,6 +173,13 @@ export const recordFactAction = (payload, context) => runAction(async () => {
   const next = recordFact(v.state, String(payload.fact || ''), payload.value, actor);
   await save(next);
   return brief(evaluate(next, v.profile));
+});
+
+export const previewFactAction = (payload, context) => runAction(async () => {
+  const issueKey = issueFromAction(payload);
+  const { state, profile } = await viewFor(issueKey, context?.principal?.accountId || 'rovo');
+  const p = previewFact(state, profile, String(payload.fact || ''), payload.value);
+  return { ...p, note: 'Nothing was saved. Use record-fact to record this answer.' };
 });
 
 export const markSentAction = (payload, context) => runAction(async () => {

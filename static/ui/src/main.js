@@ -29,6 +29,7 @@ function h(tag, attrs = {}, ...kids) {
 
 const UTC_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', hourCycle: 'h23' });
 const LOCAL_FMT = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const SHORT_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', hourCycle: 'h23' });
 const utc = (iso) => `${UTC_FMT.format(new Date(iso))} UTC`;
 const local = (iso) => LOCAL_FMT.format(new Date(iso));
 
@@ -120,7 +121,7 @@ function obligationRow(o, now) {
       h('strong', {}, o.status === 'running' || o.status === 'overdue' ? left(parts.ms) : utc(limitOf(o))),
       h('span', { class: 'bc-muted' }, o.status === 'running' || o.status === 'overdue' ? `due ${utc(limitOf(o))}` : ''))
     : h('div', { class: 'bc-due' }, h('span', { class: 'bc-muted' }, o.waitingFor || 'No fixed hour limit'));
-  return h('li', { class: `bc-row bc-row-${o.status}` },
+  return h('li', { class: `bc-row bc-row-${o.status}`, 'data-ob': o.id },
     ring(o, now),
     h('div', { class: 'bc-row-main' },
       h('div', { class: 'bc-row-title' },
@@ -160,12 +161,52 @@ const QUESTIONS = [
   { regime: 'hipaaCoveredEntity', key: 'maxResidentsInOneState', q: 'Most people in any one U.S. state?', type: 'int', when: (f) => f.phi === true },
 ];
 
+// ---------------------------------------------------------------- what-if
+
+const shortDue = (iso) => (iso ? SHORT_FMT.format(new Date(iso)) : '');
+
+/** What happens after a yes that only opens a follow-up question. */
+const FOLLOW_UP = {
+  doraMajor: { yes: 'asks when it was classified; the 4-hour clock runs from then' },
+  secMaterial: { yes: 'asks when materiality was determined; 4 business days from then' },
+  phi: { yes: 'asks for discovery time and head counts' },
+};
+
+/** Plain words for what one answer would do to the clocks. */
+function whatIfText(p, key) {
+  if (!p) return '';
+  const parts = [];
+  const regimes = (list) => [...new Set(list.map((o) => o.regime))].join(', ');
+  const n = (k, list) => `${k} ${list.length} ${regimes(list)} notice${list.length > 1 ? 's' : ''}`;
+  if (p.stopped.length) parts.push(n('stops', p.stopped));
+  if (p.dropped.length) parts.push(`${p.stopped.length ? 'and ' : 'rules out '}${p.dropped.length} waiting`);
+  if (p.started.length) parts.push(`starts ${p.started.map((o) => `${o.regime}: ${o.title}${o.dueAt ? ` (due ${shortDue(o.dueAt)} UTC)` : ''}`).join('; ')}`);
+  if (p.moved.length) parts.push(`moves ${p.moved.map((o) => `${o.regime} to ${shortDue(o.to)} UTC`).join('; ')}`);
+  if (!parts.length) return FOLLOW_UP[key]?.[p.value] || 'no change';
+  return parts.join(', ');
+}
+
+/** Marks the rows an answer would change, without redrawing the panel. */
+function highlight(p) {
+  for (const el of $app.querySelectorAll('[data-ob]')) el.classList.remove('bc-would-stop', 'bc-would-move');
+  if (!p) return;
+  for (const o of [...p.stopped, ...p.dropped]) $app.querySelector(`[data-ob="${o.id}"]`)?.classList.add('bc-would-stop');
+  for (const o of p.moved) $app.querySelector(`[data-ob="${o.id}"]`)?.classList.add('bc-would-move');
+}
+
 function seg(key, value, options) {
-  return h('div', { class: 'bc-seg', role: 'group' },
+  const previews = state?.whatIf?.[key];
+  const opts = options.filter(([v]) => previews?.[v]);
+  const effects = previews ? h('p', { class: 'bc-whatif', id: `bc-wi-${key}` }, opts.flatMap(([v, label], i) => [
+    i ? ' · ' : '', h('strong', {}, label), ' ', whatIfText(previews[v], key)])) : null;
+  const group = h('div', { class: 'bc-seg', role: 'group', 'aria-describedby': previews ? `bc-wi-${key}` : undefined },
     options.map(([v, label]) => h('button', {
       class: `bc-seg-btn${value === v ? ' is-on' : ''}`, 'aria-pressed': value === v ? 'true' : 'false',
       disabled: busy || !ctx.canEdit, onclick: () => call('setFact', { key, value: v }),
+      onmouseenter: () => highlight(previews?.[v]), onfocus: () => highlight(previews?.[v]),
+      onmouseleave: () => highlight(null), onblur: () => highlight(null),
     }, label)));
+  return previews ? [group, effects] : group;
 }
 
 function timeField(key, value, label) {

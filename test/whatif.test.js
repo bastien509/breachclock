@@ -60,3 +60,10 @@ test('A bad value is refused, not previewed', () => {
   assert.throws(() => previewFact(base(), EU, 'personalData', 'maybe', NOW));
   assert.throws(() => previewFact(base(), EU, 'notAFact', 'yes', NOW));
 });
+
+test('DORA not major removes the DORA notices that were waiting', () => {
+  const p = previewFact(base(), EU, 'doraMajor', 'no', NOW);
+  assert.ok(p.dropped.length >= 1);
+  assert.ok(p.dropped.every((o) => o.regime === 'DORA'));
+  assert.equal(p.unchanged, false);
+});

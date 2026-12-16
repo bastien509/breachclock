@@ -23,9 +23,11 @@ modules:
         - What is due next on this incident?
         - Draft the GDPR notification to the supervisory authority
         - We classified it as a major DORA incident just now
+        - What changes if no personal data was affected?
         - Which notifications do not apply, and why?
       actions:
         - get-obligations
+        - preview-fact
         - record-fact
         - mark-sent
   action:
@@ -41,6 +43,27 @@ modules:
           type: string
           required: true
           description: The Jira incident key, for example INC-12.
+    - key: preview-fact
+      name: Preview an incident fact
+      function: previewFact
+      actionVerb: GET
+      description: Shows which notices would start, stop or move if a fact were recorded on a Jira incident. Saves nothing.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira incident key, for example INC-12.
+        fact:
+          title: Fact
+          type: string
+          required: true
+          description: The fact name, as for record-fact, for example personalData or nis2Significant.
+        value:
+          title: Value
+          type: string
+          required: true
+          description: The value to test, as for record-fact, for example no.
     - key: record-fact
       name: Record an incident fact
       function: recordFact
@@ -95,6 +118,7 @@ modules:
       name: Breach Clock
       tools:
         - get-obligations
+        - preview-fact
         - record-fact
         - mark-sent
   trigger:
@@ -113,6 +137,8 @@ modules:
       handler: index.getObligationsAction
     - key: recordFact
       handler: index.recordFactAction
+    - key: previewFact
+      handler: index.previewFactAction
     - key: markSent
       handler: index.markSentAction
     - key: onCreated

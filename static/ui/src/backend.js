@@ -1,6 +1,6 @@
 // One interface, two backends: Forge (inside Jira) or a local demo that runs the same engine
 // in the browser, so the panel can be previewed and screenshotted without a Jira site.
-import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, FACTS, InputError } from '../../../src/incident.js';
+import { newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewOpenQuestions, FACTS, InputError } from '../../../src/incident.js';
 
 const isDemo = typeof location !== 'undefined'
   && (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('demo'));
@@ -57,6 +57,7 @@ function demoBackend() {
       issueKey: state.issueKey, profile, facts: state.facts, obligations: r.obligations, skipped: r.skipped,
       nextDue: r.nextDue, counts: r.counts, audit: state.audit.slice(-50).reverse(), now: r.now,
       factLabels: Object.fromEntries(Object.entries(FACTS).map(([k, v]) => [k, v.label])),
+      whatIf: previewOpenQuestions(state, profile),
     };
   };
   const wrap = (fn) => { try { return { ok: true, data: fn() }; } catch (e) { return { ok: false, error: e instanceof InputError ? e.message : 'Something went wrong.' }; } };

@@ -143,3 +143,12 @@ input[type=number] { width: 110px; }
   .bc-hero-time { font-size: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .bc-ring-fill { transition: none; } }
+
+/* ---------------------------------------------------------------- what-if */
+.bc-whatif { flex-basis: 100%; margin: -2px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--bc-sub); }
+.bc-whatif::before { content: 'If you answer: '; }
+.bc-whatif strong { color: var(--bc-text); font-weight: 600; }
+.bc-row { transition: opacity .15s, background-color .15s; }
+.bc-row.bc-would-stop { opacity: .45; }
+.bc-row.bc-would-stop .bc-row-title span:last-child { text-decoration: line-through; }
+.bc-row.bc-would-move { background: var(--ds-background-warning, #fff7d6); }

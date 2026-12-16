@@ -220,12 +220,15 @@ export function previewFact(state, profile, key, raw, now = new Date()) {
       if (from !== to) moved.push({ ...brief(o), from, to });
     }
   }
+  const dropped = [];
   for (const [id, o] of b) {
-    if (!LIVE.has(o.status)) continue;
     const now2 = a.get(id);
-    if (!now2 || !LIVE.has(now2.status)) stopped.push(brief(o));
+    if (LIVE.has(o.status)) {
+      if (!now2 || !LIVE.has(now2.status)) stopped.push(brief(o));
+    } else if (o.status === 'waiting' && !now2) dropped.push(brief(o));
   }
-  return { key, value: raw, started, stopped, moved, unchanged: !started.length && !stopped.length && !moved.length };
+  const unchanged = !started.length && !stopped.length && !moved.length && !dropped.length;
+  return { key, value: raw, started, stopped, moved, dropped, unchanged };
 }
 
 /** Choices worth previewing for each open yes/no or risk question that applies to this profile. */
