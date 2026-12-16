@@ -102,6 +102,11 @@ const definitions = {};
 
 definitions.getIncident = (safe(async ({ context }) => {
   const issueKey = checkIssueKey(context.extension?.issue?.key);
+  if (context.moduleKey === 'breach-clock-glance' && !(await kvs.get(incidentKey(issueKey)))) {
+    // The sidebar glance never starts a clock by itself: only incidents, or someone opening the panel.
+    const issue = await issueAsUser(issueKey);
+    if (!INCIDENT_TYPE.test(issue?.fields?.issuetype?.name || '')) return { notIncident: true };
+  }
   return publicView(await viewFor(issueKey, context.accountId));
 }));
 

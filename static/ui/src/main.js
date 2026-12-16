@@ -336,6 +336,33 @@ function panel() {
     h('footer', { class: 'bc-foot bc-muted bc-small' }, 'Deadlines follow the cited official text. Breach Clock is not legal advice.'));
 }
 
+// ---------------------------------------------------------------- sidebar glance
+
+/** The sidebar view: what is due, in the order it is due. Actions live in the full panel. */
+function glance() {
+  if (state.notIncident) return h('p', { class: 'bc-muted bc-small' }, 'Breach Clock tracks incidents. Open the Breach Clock panel to start a clock on this work item.');
+  const now = Date.now();
+  const s = state;
+  const open = s.obligations
+    .filter((o) => o.status === 'overdue' || o.status === 'running' || o.status === 'asap')
+    .sort((a, b) => (new Date(limitOf(a) || 8.64e15) - new Date(limitOf(b) || 8.64e15)));
+  const unanswered = QUESTIONS.filter((q) => s.profile?.[q.regime] && (q.type === 'tri' || q.type === 'enum') && s.facts[q.key] == null).length;
+  const next = open[0];
+  return h('div', { class: 'bc bc-glance' },
+    next ? h('div', { class: `bc-hero bc-tone-${ringParts(next, now).tone}` },
+      ring(next, now, 48),
+      h('div', { class: 'bc-hero-main' },
+        h('div', { class: 'bc-eyebrow' }, next.status === 'overdue' ? 'Overdue' : 'Next deadline'),
+        h('div', { class: 'bc-glance-time' }, next.dueAt ? left(new Date(limitOf(next)).getTime() - now) : 'Without undue delay'),
+        h('div', { class: 'bc-small' }, h('span', { class: `bc-chip bc-chip-${next.regime.toLowerCase()}` }, next.regime), ' ', next.title)))
+      : h('p', { class: 'bc-muted bc-small' }, 'No notice is running on what is known so far.'),
+    open.length > 1 ? h('ul', { class: 'bc-glance-list' }, open.slice(1, 5).map((o) => h('li', {},
+      h('span', { class: `bc-chip bc-chip-${o.regime.toLowerCase()}` }, o.regime), ' ', o.title,
+      h('span', { class: `bc-glance-left bc-lz-${o.status}` }, o.dueAt ? left(new Date(limitOf(o)).getTime() - now) : 'ASAP')))) : null,
+    unanswered ? h('p', { class: 'bc-glance-hint' }, `${unanswered} question${unanswered > 1 ? 's' : ''} decide which laws apply. Answer them in the Breach Clock panel.`) : null,
+    h('p', { class: 'bc-muted bc-small' }, `Aware since ${utc(s.facts.awareAt)}`));
+}
+
 // ---------------------------------------------------------------- admin
 
 const ROLES = [
@@ -407,7 +434,7 @@ function render() {
   if (keep) return; // never wipe what someone is typing; the next action redraws
   // Redraws keep what the reader opened: the 30-second tick must not fold sections shut.
   const open = new Set([...$app.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold));
-  $app.replaceChildren(ctx.mode === 'admin' ? admin() : state ? panel() : h('p', { class: 'bc-muted' }, 'Loading the clocks…'));
+  $app.replaceChildren(ctx.mode === 'admin' ? admin() : !state ? h('p', { class: 'bc-muted' }, 'Loading the clocks…') : ctx.mode === 'glance' ? glance() : panel());
   for (const d of $app.querySelectorAll('details[data-fold]')) if (open.has(d.dataset.fold)) d.open = true;
 }
 

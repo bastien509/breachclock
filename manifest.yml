@@ -7,6 +7,17 @@ modules:
       render: default
       title: Breach Clock
       icon: resource:ui;icon.svg
+  jira:issueContext:
+    - key: breach-clock-glance
+      resource: ui
+      resolver:
+        function: resolver
+      render: default
+      title: Breach Clock
+      label: Breach Clock
+      icon: resource:ui;icon.svg
+      displayConditions:
+        jiraExpression: "['Incident', 'Security incident', 'Data breach', 'Breach'].includes(issue.issueType.name)"
   jira:adminPage:
     - key: breach-clock-admin
       resource: ui

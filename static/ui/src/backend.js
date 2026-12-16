@@ -13,7 +13,7 @@ const forge = {
     const { view, requestJira } = await bridge();
     const c = await view.getContext();
     view.theme?.enable?.().catch(() => {});
-    const mode = c.moduleKey === 'breach-clock-admin' ? 'admin' : 'panel';
+    const mode = c.moduleKey === 'breach-clock-admin' ? 'admin' : c.moduleKey === 'breach-clock-glance' ? 'glance' : 'panel';
     let canEdit = false;
     if (mode === 'panel' && c.extension?.issue?.key) {
       try {
@@ -86,7 +86,7 @@ function demoBackend() {
     },
   };
   return {
-    async context() { return { mode: params.has('admin') ? 'admin' : 'panel', canEdit: true }; },
+    async context() { return { mode: params.has('admin') ? 'admin' : params.has('glance') ? 'glance' : 'panel', canEdit: true }; },
     async invoke(name, payload) { await new Promise((r) => setTimeout(r, 120)); return wrap(() => handlers[name](payload || {})); },
     async userName(id) { return people[id] || null; },
   };

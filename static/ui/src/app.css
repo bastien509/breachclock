@@ -157,3 +157,12 @@ input[type=number] { width: 110px; }
 .bc-field-row select { font: inherit; min-width: 220px; padding: 4px 6px; border-radius: 4px; border: 1px solid var(--ds-border-input, #8590a2); background: var(--bc-raised); color: var(--bc-text); }
 
 .bc-effect { color: var(--bc-text); font-weight: 600; }
+
+/* ---------------------------------------------------------------- sidebar glance */
+.bc-glance { gap: 8px; }
+.bc-glance .bc-hero { padding: 10px 12px; gap: 10px; }
+.bc-glance-time { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.bc-glance-list { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.bc-glance-list li { display: flex; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 1px solid var(--ds-border, #0b120e24); }
+.bc-glance-left { margin-left: auto; font-weight: 600; white-space: nowrap; background: none; }
+.bc-glance-hint { margin: 0; font-size: 12px; padding: 6px 8px; border-radius: 6px; border-left: 3px solid #F5C518; background: var(--ds-background-warning, #fff7d6); }
