@@ -213,6 +213,8 @@ function adfComment(text, url) {
         ...(url ? [{ type: 'text', text: ' Source', marks: [{ type: 'link', attrs: { href: url } }] }] : []),
       ] }],
     },
+    // Jira Service Management: an internal note, never shown to customers on the portal.
+    properties: [{ key: 'sd.public.comment', value: { internal: true } }],
   };
 }
 
@@ -227,6 +229,7 @@ export async function escalate() {
   const profile = await getProfile();
   let cursor;
   let checked = 0;
+  let sent = 0;
   do {
     let q = kvs.query().where('key', WhereConditions.beginsWith('incident:')).limit(50);
     if (cursor) q = q.cursor(cursor);
@@ -235,6 +238,7 @@ export async function escalate() {
       checked += 1;
       const alerts = dueAlerts(state, profile);
       if (!alerts.length) continue;
+      const posted = [];
       for (const a of alerts) {
         const o = a.obligation;
         const limit = o.graceUntil || o.dueAt;
@@ -246,13 +250,18 @@ export async function escalate() {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(adfComment(text, o.source.url)),
         });
-        if (!res.ok && res.status !== 404) console.error('comment failed', state.issueKey, res.status);
+        if (res.ok) posted.push(a.key);
+        else if (res.status === 404) posted.push(a.key); // issue deleted: nothing to retry
+        else console.error('comment failed', state.issueKey, res.status);
       }
-      await save(withAlerted(state, alerts.map((a) => a.key)));
+      sent += posted.length;
+      // Only what was really posted is marked, so a failed comment is tried again next hour.
+      if (posted.length) await save(withAlerted(state, posted));
     }
     cursor = page.nextCursor;
   } while (cursor);
-  return { checked };
+  console.log('escalation run', JSON.stringify({ checked, sent }));
+  return { checked, sent };
 }
 
 export { OBLIGATIONS };
