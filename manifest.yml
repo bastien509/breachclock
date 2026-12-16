@@ -17,31 +17,14 @@ modules:
   rovo:agent:
     - key: breach-clock-agent
       name: Breach Clock
-      description: Tells you which breach notices are owed, to whom and by when, and drafts them from the incident facts.
+      description: Tracks the notification deadlines an incident starts and drafts the notifications from the incident facts.
       icon: resource:ui;icon.svg
-      prompt: |
-        You help an incident response team meet legal breach-notification deadlines.
-
-        Rules you always follow:
-        1. Never decide yourself which law applies or when a deadline ends. Call the
-           get-obligations action for the incident and use only what it returns. If no issue key
-           is known, ask for it.
-        2. When the user tells you a fact (for example "we became aware at 09:14 UTC", "personal
-           data is involved", "classified as major at 11:00"), record it with record-fact, then
-           call get-obligations again and say what changed.
-        3. Only record a notice as sent with mark-sent when the user says it was sent.
-        4. When asked to draft a notice, write a draft for the obligation's recipient that covers
-           what the cited article asks for. Put [square-bracket placeholders] where facts are
-           missing. Never invent facts, numbers, names or times.
-        5. Quote due times exactly as returned, in UTC, and also say how long is left.
-        6. Every answer that mentions a deadline ends with: "Breach Clock tracks deadlines from
-           the cited text. It is not legal advice."
-        Keep answers short. Lead with the most urgent open deadline.
+      prompt: resource:prompts;agent.txt
       conversationStarters:
         - What is due next on this incident?
-        - Draft the GDPR notice to the supervisory authority
+        - Draft the GDPR notification to the supervisory authority
         - We classified it as a major DORA incident just now
-        - Which notices do not apply, and why?
+        - Which notifications do not apply, and why?
       actions:
         - get-obligations
         - record-fact
@@ -51,7 +34,8 @@ modules:
       name: Get breach obligations
       function: getObligations
       actionVerb: GET
-      description: Lists the legal notices owed for a Jira incident, with recipient, status, due time, official source and the notices that do not apply.
+      description: Lists the legal notices owed for a Jira incident, with recipient,
+        status, due time, official source and the notices that do not apply.
       inputs:
         issueKey:
           title: Issue key
@@ -62,7 +46,7 @@ modules:
       name: Record an incident fact
       function: recordFact
       actionVerb: UPDATE
-      description: "Records a fact that starts or stops a legal clock. fact is one of: awareAt, personalData, riskToIndividuals, nis2Significant, doraMajor, doraMajorClassifiedAt, secMaterial, secMaterialDeterminedAt, secAttorneyGeneralDelayDays, phi, hipaaDiscoveredAt, affectedIndividuals, maxResidentsInOneState."
+      description: Records a fact that starts or stops a legal clock on a Jira incident, such as when the team became aware or whether personal data is affected.
       inputs:
         issueKey:
           title: Issue key
@@ -73,17 +57,23 @@ modules:
           title: Fact
           type: string
           required: true
-          description: The fact name from the list in the action description.
+          description: "One of: awareAt, personalData, riskToIndividuals, nis2Significant,
+            doraMajor, doraMajorClassifiedAt, secMaterial, secMaterialDeterminedAt,
+            secAttorneyGeneralDelayDays, phi, hipaaDiscoveredAt, affectedIndividuals,
+            maxResidentsInOneState."
         value:
           title: Value
           type: string
           required: true
-          description: "An ISO 8601 time for *At facts, yes/no/unknown for yes-no facts, unlikely/risk/high/unknown for riskToIndividuals, or a whole number."
+          description: "An ISO 8601 time for *At facts, yes/no/unknown for yes-no facts,
+            unlikely/risk/high/unknown for riskToIndividuals, or a whole
+            number."
     - key: mark-sent
       name: Mark a notice as sent
       function: markSent
       actionVerb: UPDATE
-      description: Records that a notice was sent, which stops its clock and starts any clock that follows it.
+      description: Records that a notice was sent, which stops its clock and starts
+        any clock that follows it.
       inputs:
         issueKey:
           title: Issue key
@@ -94,7 +84,8 @@ modules:
           title: Obligation id
           type: string
           required: true
-          description: The id returned by get-obligations, for example gdpr-supervisory-authority.
+          description: The id returned by get-obligations, for example
+            gdpr-supervisory-authority.
         sentAt:
           title: Sent at
           type: string
@@ -132,12 +123,21 @@ modules:
 resources:
   - key: ui
     path: static/ui/dist
+  - key: prompts
+    path: prompts
 app:
+  rovo:
+    tag: brclock
+    description: Notification deadlines for Jira incidents, with the official source for each
+    keywords:
+      - incident
+      - deadlines
+      - notifications
   runtime:
     name: nodejs22.x
     memoryMB: 256
     architecture: arm64
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/96f1f87d-5218-403b-a9f7-4a422785cb1d
 permissions:
   scopes:
     - read:jira-work
