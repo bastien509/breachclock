@@ -132,7 +132,7 @@ function obligationRow(o, now) {
         ownerText(o.regime),
         o.submittedAt ? ` · sent ${utc(o.submittedAt)}` : '',
         o.graceUntil && !o.submittedAt ? ' · weekend relief applied' : ''),
-      h('details', { class: 'bc-why' },
+      h('details', { class: 'bc-why', 'data-fold': `why-${o.id}` },
         h('summary', {}, 'Why this deadline'),
         h('blockquote', {}, `“${o.source.quote}”`),
         h('a', { href: o.source.url, target: '_blank', rel: 'noopener noreferrer' }, o.source.law),
@@ -302,7 +302,7 @@ function panel() {
     h('section', { class: 'bc-aware' },
       h('span', {}, 'Aware since ', h('strong', {}, utc(s.facts.awareAt))),
       h('span', { class: 'bc-muted' }, firstAudit ? ` · recorded by ${personName(firstAudit.actor)}` : ''),
-      ctx.canEdit ? h('details', { class: 'bc-inline' }, h('summary', {}, 'Change'), timeField('awareAt', s.facts.awareAt, 'Became aware')) : null),
+      ctx.canEdit ? h('details', { class: 'bc-inline', 'data-fold': 'aware' }, h('summary', {}, 'Change'), timeField('awareAt', s.facts.awareAt, 'Became aware')) : null),
 
     factsFirst ? factsBox : null,
 
@@ -321,11 +321,11 @@ function panel() {
 
     factsFirst ? null : factsBox,
 
-    s.skipped.length ? h('details', { class: 'bc-fold' },
+    s.skipped.length ? h('details', { class: 'bc-fold', 'data-fold': 'skipped' },
       h('summary', {}, `Not applicable (${s.skipped.length})`),
       h('ul', {}, s.skipped.map((x) => h('li', {}, h('strong', {}, x.regime), ' — ', x.reason)))) : null,
 
-    h('details', { class: 'bc-fold' },
+    h('details', { class: 'bc-fold', 'data-fold': 'timeline' },
       h('summary', {}, `Decision timeline (${s.audit.length})`),
       h('p', { class: 'bc-muted bc-small' }, 'Who decided what, when, and which notices it changed. Keep it for GDPR Article 33(5) and for regulators who ask how the incident was handled.'),
       h('ul', { class: 'bc-audit' }, s.audit.map((a) => h('li', {},
@@ -405,7 +405,10 @@ function render() {
   const active = document.activeElement;
   const keep = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && $app.contains(active);
   if (keep) return; // never wipe what someone is typing; the next action redraws
+  // Redraws keep what the reader opened: the 30-second tick must not fold sections shut.
+  const open = new Set([...$app.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold));
   $app.replaceChildren(ctx.mode === 'admin' ? admin() : state ? panel() : h('p', { class: 'bc-muted' }, 'Loading the clocks…'));
+  for (const d of $app.querySelectorAll('details[data-fold]')) if (open.has(d.dataset.fold)) d.open = true;
 }
 
 async function boot() {

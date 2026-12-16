@@ -290,6 +290,8 @@ function fmtLeft(ms) {
 }
 
 /** Hourly: posts one comment when a clock is down to its last quarter, and one when it is overdue. */
+const UTC_TEXT = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', hourCycle: 'h23' });
+
 export async function escalate() {
   const profile = await getProfile();
   let cursor;
@@ -308,9 +310,10 @@ export async function escalate() {
         const o = a.obligation;
         const limit = o.graceUntil || o.dueAt;
         const ms = new Date(limit) - Date.now();
+        const when = UTC_TEXT.format(new Date(limit)) + ' UTC';
         const text = a.level === 'overdue'
-          ? `Breach Clock: "${o.title}" (${o.regime}) is overdue by ${fmtLeft(ms)}. It was due ${limit}. If you send it now, record why it is late.`
-          : `Breach Clock: "${o.title}" (${o.regime}) has ${fmtLeft(ms)} left, due ${limit}. Recipient: ${o.recipient}.`;
+          ? `Breach Clock: "${o.title}" (${o.regime}) is overdue by ${fmtLeft(ms)}. It was due ${when}. If you send it now, record why it is late.`
+          : `Breach Clock: "${o.title}" (${o.regime}) has ${fmtLeft(ms)} left, due ${when}. Recipient: ${o.recipient}.`;
         const res = await asApp().requestJira(route`/rest/api/3/issue/${state.issueKey}/comment`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(adfComment(text, o.source.url, mentionNodes(ownerFor(profile, o.regime)))),

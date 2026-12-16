@@ -37,6 +37,7 @@ test('The timeline names people, shows effects in order and ends with status and
   assert.match(lines[0], /INC-7/);
   assert.ok(lines.some((l) => /Marco Rossi: Significant incident \(NIS2\): no -> stopped NIS2 "Send the early warning"/.test(l)), text);
   assert.ok(text.includes('Status now:'));
+  assert.ok(!/done_late|: asap|: waiting/.test(text), text);
   assert.ok(text.includes('NIS2: not applicable'));
   assert.match(lines.at(-1), /Not legal advice/);
   const at = lines.filter((l) => /^\d{4}-/.test(l)).map((l) => l.slice(0, 24));

@@ -253,6 +253,10 @@ export function withEffect(prev, next, profile, now = new Date()) {
   return { ...next, audit };
 }
 
+const STATUS_WORDS = {
+  running: 'running', overdue: 'OVERDUE', waiting: 'not started yet', asap: 'owed without undue delay', done: 'sent on time', done_late: 'sent late',
+};
+
 const TITLES = {};
 function titleOf(id, obligations) {
   if (!TITLES[id]) {
@@ -287,7 +291,7 @@ export function timelineText(state, profile, names = {}, now = new Date()) {
   lines.push('Status now:');
   for (const o of r.obligations) {
     const due = o.graceUntil || o.dueAt;
-    lines.push(`- ${o.regime} ${o.title}: ${o.status}${o.submittedAt ? `, sent ${o.submittedAt}` : due ? `, due ${due}` : ''}`);
+    lines.push(`- ${o.regime} ${o.title}: ${STATUS_WORDS[o.status] || o.status}${o.submittedAt ? `, sent ${o.submittedAt}` : due ? `, due ${due}` : ''}`);
   }
   for (const x of r.skipped) lines.push(`- ${x.regime}: not applicable. ${x.reason}`);
   lines.push('');
