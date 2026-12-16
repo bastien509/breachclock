@@ -1,5 +1,6 @@
 // Teamwork Graph reads, made as the signed-in user so results follow their permissions.
 import { asUser } from '@forge/api';
+import { InputError } from './incident.js';
 
 async function twg(query, variables, operationName) {
   const res = await asUser().requestTeamworkGraph(query, variables, operationName);
@@ -7,7 +8,7 @@ async function twg(query, variables, operationName) {
   // Teamwork Graph can answer HTTP 200 with errors, so both are checked.
   if (!res.ok || !body || body.errors?.length) {
     console.error('teamwork graph', operationName, res.status, body?.errors?.[0]?.message?.slice(0, 200));
-    throw new Error('Teamwork Graph is not available right now.');
+    throw new InputError('Teamwork Graph is not available right now.');
   }
   return body.data;
 }

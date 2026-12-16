@@ -356,7 +356,9 @@ function ownersFieldset(p) {
   return h('fieldset', {}, h('legend', {}, 'Who owns each notice'),
     h('p', { class: 'bc-muted bc-small' }, teams == null
       ? 'Loading your teams from Teamwork Graph…'
-      : teams.length
+      : ctx.teamsError
+        ? `${ctx.teamsError} An organisation admin approves Teamwork Graph access for Breach Clock under Administration → Apps.`
+        : teams.length
         ? 'Teams come from Teamwork Graph. Owners are shown on every incident, and overdue warnings @mention them.'
         : 'No teams found. Create a team in Atlassian Teams and join it, then reload this page.'),
     OWNER_REGIMES.map(([r, label]) => h('label', { class: 'bc-field bc-field-row' },
@@ -412,7 +414,7 @@ async function boot() {
     if (ctx.mode === 'admin') {
       const r = await backend.invoke('getProfile');
       ctx.profile = r.ok ? r.data : {};
-      backend.invoke('listTeams').then((t) => { ctx.teams = t.ok ? t.data : []; render(); });
+      backend.invoke('listTeams').then((t) => { ctx.teams = t.ok ? t.data : []; ctx.teamsError = t.ok ? null : t.error; render(); });
     } else {
       const r = await backend.invoke('getIncident');
       if (!r.ok) { $app.replaceChildren(h('p', { class: 'bc-banner' }, r.error)); return; }
