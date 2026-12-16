@@ -189,3 +189,61 @@ export function withAlerted(state, keys, now = new Date()) {
   for (const k of keys) alerted[k] = new Date(now).toISOString();
   return { ...state, alerted };
 }
+
+// ---------------------------------------------------------------- what-if
+
+const LIVE = new Set(['running', 'overdue', 'asap']);
+
+/**
+ * What one answer would change, before anyone records it: which notices start, which stop,
+ * and which move their due time. Pure, so the panel, Rovo and MCP all show the same answer.
+ */
+export function previewFact(state, profile, key, raw, now = new Date()) {
+  const value = normalizeFact(key, raw, now);
+  const before = evaluate(state, profile, now).obligations;
+  const after = evaluate({ ...state, facts: { ...state.facts, [key]: value } }, profile, now).obligations;
+  const byId = (list) => new Map(list.map((o) => [o.id, o]));
+  const b = byId(before);
+  const a = byId(after);
+  const brief = (o) => ({ id: o.id, regime: o.regime, title: o.title, dueAt: o.graceUntil || o.dueAt || null });
+  const started = [];
+  const stopped = [];
+  const moved = [];
+  for (const [id, o] of a) {
+    const was = b.get(id);
+    const liveNow = LIVE.has(o.status);
+    const liveBefore = was ? LIVE.has(was.status) : false;
+    if (liveNow && !liveBefore) started.push(brief(o));
+    else if (liveNow && liveBefore) {
+      const from = was.graceUntil || was.dueAt || null;
+      const to = o.graceUntil || o.dueAt || null;
+      if (from !== to) moved.push({ ...brief(o), from, to });
+    }
+  }
+  for (const [id, o] of b) {
+    if (!LIVE.has(o.status)) continue;
+    const now2 = a.get(id);
+    if (!now2 || !LIVE.has(now2.status)) stopped.push(brief(o));
+  }
+  return { key, value: raw, started, stopped, moved, unchanged: !started.length && !stopped.length && !moved.length };
+}
+
+/** Choices worth previewing for each open yes/no or risk question that applies to this profile. */
+export const PREVIEW_CHOICES = {
+  personalData: { regime: 'gdprController', values: ['yes', 'no'] },
+  riskToIndividuals: { regime: 'gdprController', values: ['unlikely', 'risk', 'high'] },
+  nis2Significant: { regime: 'nis2Entity', values: ['yes', 'no'] },
+  doraMajor: { regime: 'doraFinancialEntity', values: ['yes', 'no'] },
+  secMaterial: { regime: 'secRegistrant', values: ['yes', 'no'] },
+  phi: { regime: 'hipaaCoveredEntity', values: ['yes', 'no'] },
+};
+
+/** Every preview the panel needs, for questions that are still unanswered. */
+export function previewOpenQuestions(state, profile, now = new Date()) {
+  const out = {};
+  for (const [key, spec] of Object.entries(PREVIEW_CHOICES)) {
+    if (!profile[spec.regime] || state.facts[key] != null) continue;
+    out[key] = Object.fromEntries(spec.values.map((v) => [v, previewFact(state, profile, key, v, now)]));
+  }
+  return out;
+}
