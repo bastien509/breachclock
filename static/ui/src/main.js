@@ -128,6 +128,7 @@ function obligationRow(o, now) {
         h('span', { class: `bc-chip bc-chip-${o.regime.toLowerCase()}` }, o.regime),
         h('span', {}, o.title)),
       h('div', { class: 'bc-muted bc-small' }, `To: ${o.recipient}`,
+        ownerText(o.regime),
         o.submittedAt ? ` · sent ${utc(o.submittedAt)}` : '',
         o.graceUntil && !o.submittedAt ? ' · weekend relief applied' : ''),
       h('details', { class: 'bc-why' },
@@ -145,6 +146,14 @@ function obligationRow(o, now) {
       ctx.canEdit && (o.status === 'done' || o.status === 'done_late')
         ? h('button', { class: 'bc-btn bc-btn-subtle', disabled: busy, onclick: () => call('setSent', { id: o.id, sent: false }) }, 'Undo')
         : null));
+}
+
+/** "Owner: Privacy Office (Aoife, Marco)" from the team chosen in settings (Teamwork Graph). */
+function ownerText(regime) {
+  const o = state?.profile?.owners?.[regime];
+  if (!o) return '';
+  const people = o.members.slice(0, 3).map((m) => m.name.split(' ')[0]).join(', ');
+  return ` · Owner: ${o.name}${people ? ` (${people}${o.members.length > 3 ? ` +${o.members.length - 3}` : ''})` : ''}`;
 }
 
 const QUESTIONS = [
@@ -321,6 +330,26 @@ const ROLES = [
   ['hipaaCoveredEntity', 'HIPAA covered entity', 'U.S. health plan, health care clearinghouse or provider.'],
 ];
 
+const OWNER_REGIMES = [['GDPR', 'GDPR notices'], ['NIS2', 'NIS2 notices'], ['DORA', 'DORA reports'], ['SEC', 'SEC 8-K'], ['HIPAA', 'HIPAA notices']];
+
+function ownersFieldset(p) {
+  const teams = ctx.teams;
+  const owners = p.owners || {};
+  return h('fieldset', {}, h('legend', {}, 'Who owns each notice'),
+    h('p', { class: 'bc-muted bc-small' }, teams == null
+      ? 'Loading your teams from Teamwork Graph…'
+      : teams.length
+        ? 'Teams come from Teamwork Graph. Owners are shown on every incident, and overdue warnings @mention them.'
+        : 'No teams found. Create a team in Atlassian Teams and join it, then reload this page.'),
+    OWNER_REGIMES.map(([r, label]) => h('label', { class: 'bc-field bc-field-row' },
+      h('strong', {}, label),
+      h('select', { name: `owner-${r}`, disabled: !teams?.length },
+        h('option', { value: '' }, 'No owner'),
+        (teams || []).map((t) => h('option', { value: t.id, selected: owners[r]?.teamAri === t.id }, t.name)),
+        owners[r] && !(teams || []).some((t) => t.id === owners[r].teamAri)
+          ? h('option', { value: owners[r].teamAri, selected: true }, `${owners[r].name} (not in your teams)`) : null))));
+}
+
 function admin() {
   const p = ctx.profile || {};
   const form = h('form', { class: 'bc-admin', onsubmit: (e) => {
@@ -328,6 +357,7 @@ function admin() {
     const fd = new FormData(form);
     const out = { timeZone: fd.get('timeZone'), bankHolidays: fd.get('bankHolidays') };
     for (const [k] of ROLES) out[k] = fd.get(k) === 'on';
+    out.owners = Object.fromEntries(OWNER_REGIMES.map(([r]) => [r, fd.get(`owner-${r}`) || '']));
     call('setProfile', out);
   } },
   h('h2', {}, 'Breach Clock: your organisation'),
@@ -343,6 +373,7 @@ function admin() {
   h('label', { class: 'bc-field' }, h('strong', {}, 'Bank holidays in your Member State'),
     h('span', { class: 'bc-muted bc-small' }, 'One date per line, like 2026-12-25. Used for DORA weekend relief.'),
     h('textarea', { name: 'bankHolidays', rows: 5 }, (p.bankHolidays || []).join('\n'))),
+  ownersFieldset(p),
   h('button', { class: 'bc-btn bc-btn-primary', type: 'submit', disabled: busy }, busy ? 'Saving…' : 'Save'));
   return h('div', { class: 'bc' }, ctx.toast ? h('div', { class: `bc-toast bc-toast-${ctx.toast.tone}`, role: 'status' }, ctx.toast.msg) : null, form);
 }
@@ -363,6 +394,7 @@ async function boot() {
     if (ctx.mode === 'admin') {
       const r = await backend.invoke('getProfile');
       ctx.profile = r.ok ? r.data : {};
+      backend.invoke('listTeams').then((t) => { ctx.teams = t.ok ? t.data : []; render(); });
     } else {
       const r = await backend.invoke('getIncident');
       if (!r.ok) { $app.replaceChildren(h('p', { class: 'bc-banner' }, r.error)); return; }

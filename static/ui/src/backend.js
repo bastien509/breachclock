@@ -33,6 +33,11 @@ const forge = {
   },
 };
 
+const DEMO_TEAMS = [
+  { id: 'ari:cloud:identity::team/00000000-0000-4000-8000-000000000001', name: 'Privacy Office', members: [{ accountId: 'u-aoife', name: 'Aoife Byrne' }, { accountId: 'u-marco', name: 'Marco Rossi' }] },
+  { id: 'ari:cloud:identity::team/00000000-0000-4000-8000-000000000002', name: 'Security Operations', members: [{ accountId: 'u-sam', name: 'Sam Okafor' }] },
+];
+
 function demoBackend() {
   const H = 3600000;
   const now = Date.now();
@@ -40,6 +45,8 @@ function demoBackend() {
   let profile = normalizeProfile({
     gdprController: true, nis2Entity: true, doraFinancialEntity: true, timeZone: 'Europe/Dublin', bankHolidays: ['2026-12-25', '2026-12-26'],
   });
+  const own = (t) => ({ teamAri: t.id, name: t.name, members: t.members });
+  profile.owners = { GDPR: own(DEMO_TEAMS[0]), NIS2: own(DEMO_TEAMS[1]), DORA: own(DEMO_TEAMS[1]) };
   let state = newIncident({ issueKey: 'INC-42', createdAt: new Date(now - 31 * H - 14 * 60000).toISOString(), actor: 'u-aoife' }, new Date(now - 31 * H));
   const at = (h) => new Date(now - h * H);
   state = recordFact(state, 'personalData', 'yes', 'u-marco', at(30));
@@ -66,7 +73,16 @@ function demoBackend() {
     setFact: (p) => { state = recordFact(state, p.key, p.value, 'u-aoife'); return view(); },
     setSent: (p) => { state = p.sent === false ? unmarkSent(state, p.id, 'u-aoife') : markSent(state, p.id, p.at, 'u-aoife'); return view(); },
     getProfile: () => profile,
-    setProfile: (p) => { profile = normalizeProfile(p); return profile; },
+    listTeams: () => DEMO_TEAMS,
+    setProfile: (p) => {
+      const next = normalizeProfile(p);
+      next.owners = Object.fromEntries(Object.entries(p.owners || {}).filter(([, v]) => v).map(([r, ari]) => {
+        const t = DEMO_TEAMS.find((x) => x.id === ari);
+        return [r, { teamAri: ari, name: t.name, members: t.members }];
+      }));
+      profile = next;
+      return profile;
+    },
   };
   return {
     async context() { return { mode: params.has('admin') ? 'admin' : 'panel', canEdit: true }; },

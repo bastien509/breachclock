@@ -152,3 +152,6 @@ input[type=number] { width: 110px; }
 .bc-row.bc-would-stop { opacity: .45; }
 .bc-row.bc-would-stop .bc-row-title span:last-child { text-decoration: line-through; }
 .bc-row.bc-would-move { background: var(--ds-background-warning, #fff7d6); }
+
+.bc-field-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.bc-field-row select { font: inherit; min-width: 220px; padding: 4px 6px; border-radius: 4px; border: 1px solid var(--ds-border-input, #8590a2); background: var(--bc-raised); color: var(--bc-text); }

@@ -5,6 +5,8 @@
 import { makeResolver } from '@forge/resolver';
 import { asUser, asApp, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
+import { myTeams, teamMembers } from './graph.js';
+import { parseOwnerChoice, buildOwners, mentionNodes, ownerFor } from './owners.js';
 import {
   InputError, newIncident, recordFact, markSent, unmarkSent, evaluate, normalizeProfile, previewFact, previewOpenQuestions,
   dueAlerts, withAlerted, FACTS,
@@ -125,9 +127,26 @@ definitions.setSent = (safe(async ({ payload, context }) => {
 
 definitions.getProfile = (safe(async () => getProfile()));
 
-definitions.setProfile = (safe(async ({ payload }) => {
+/** Teams the admin can pick as notice owners, read from Teamwork Graph. */
+definitions.listTeams = (safe(async ({ context }) => {
+  await requireJiraAdmin();
+  return myTeams(context.accountId);
+}));
+
+definitions.setProfile = (safe(async ({ payload, context }) => {
   await requireJiraAdmin();
   const profile = normalizeProfile(payload);
+  const choice = parseOwnerChoice(payload?.owners);
+  profile.owners = {};
+  if (Object.keys(choice).length) {
+    // Checked on the server against Teamwork Graph: only teams this admin can see.
+    const teams = await myTeams(context.accountId);
+    const members = {};
+    for (const ari of new Set(Object.values(choice))) {
+      if (teams.some((t) => t.id === ari)) members[ari] = await teamMembers(ari);
+    }
+    profile.owners = buildOwners(choice, teams, members);
+  }
   await kvs.set(PROFILE_KEY, profile);
   return profile;
 }));
@@ -140,13 +159,17 @@ function issueFromAction(payload) {
   return checkIssueKey(String(payload?.issueKey || payload?.context?.jira?.issueKey || '').trim().toUpperCase());
 }
 
-function brief(result) {
+function brief(result, profile) {
+  const owner = (regime) => {
+    const o = ownerFor(profile, regime);
+    return o ? { team: o.name, people: o.members.map((m) => m.name) } : null;
+  };
   return {
     nextDue: result.nextDue && { id: result.nextDue.id, title: result.nextDue.title, regime: result.nextDue.regime, dueAt: result.nextDue.graceUntil || result.nextDue.dueAt },
     obligations: result.obligations.map((o) => ({
       id: o.id, regime: o.regime, title: o.title, recipient: o.recipient, status: o.status,
       dueAt: o.dueAt, graceUntil: o.graceUntil, startEvent: o.startEvent, waitingFor: o.waitingFor,
-      submittedAt: o.submittedAt, notes: o.notes, source: { law: o.source.law, url: o.source.url, quote: o.source.quote },
+      submittedAt: o.submittedAt, notes: o.notes, owner: owner(o.regime), source: { law: o.source.law, url: o.source.url, quote: o.source.quote },
     })),
     notApplicable: result.skipped,
     facts: result.facts,
@@ -161,8 +184,8 @@ async function runAction(fn) {
 
 export const getObligationsAction = (payload, context) => runAction(async () => {
   const issueKey = issueFromAction(payload);
-  const { result } = await viewFor(issueKey, context?.principal?.accountId || payload?.context?.accountId);
-  return brief(result);
+  const { result, profile } = await viewFor(issueKey, context?.principal?.accountId || payload?.context?.accountId);
+  return brief(result, profile);
 });
 
 export const recordFactAction = (payload, context) => runAction(async () => {
@@ -172,7 +195,7 @@ export const recordFactAction = (payload, context) => runAction(async () => {
   const v = await viewFor(issueKey, actor);
   const next = recordFact(v.state, String(payload.fact || ''), payload.value, actor);
   await save(next);
-  return brief(evaluate(next, v.profile));
+  return brief(evaluate(next, v.profile), v.profile);
 });
 
 export const previewFactAction = (payload, context) => runAction(async () => {
@@ -189,7 +212,7 @@ export const markSentAction = (payload, context) => runAction(async () => {
   const v = await viewFor(issueKey, actor);
   const next = markSent(v.state, String(payload.obligationId || ''), payload.sentAt, actor);
   await save(next);
-  return brief(evaluate(next, v.profile));
+  return brief(evaluate(next, v.profile), v.profile);
 });
 
 // ---------------------------------------------------------------- automation
@@ -204,11 +227,12 @@ export async function onIssueCreated(event) {
   await kvs.set(incidentKey(issue.key), newIncident({ issueKey: issue.key, createdAt: issue.fields?.created, actor: event?.atlassianId || 'app' }));
 }
 
-function adfComment(text, url) {
+function adfComment(text, url, mentions = []) {
   return {
     body: {
       type: 'doc', version: 1,
       content: [{ type: 'paragraph', content: [
+        ...(mentions.length ? [...mentions, { type: 'text', text: ' ' }] : []),
         { type: 'text', text },
         ...(url ? [{ type: 'text', text: ' Source', marks: [{ type: 'link', attrs: { href: url } }] }] : []),
       ] }],
@@ -248,7 +272,7 @@ export async function escalate() {
           : `Breach Clock: "${o.title}" (${o.regime}) has ${fmtLeft(ms)} left, due ${limit}. Recipient: ${o.recipient}.`;
         const res = await asApp().requestJira(route`/rest/api/3/issue/${state.issueKey}/comment`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(adfComment(text, o.source.url)),
+          body: JSON.stringify(adfComment(text, o.source.url, mentionNodes(ownerFor(profile, o.regime)))),
         });
         if (res.ok) posted.push(a.key);
         else if (res.status === 404) posted.push(a.key); // issue deleted: nothing to retry
